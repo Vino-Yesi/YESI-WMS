@@ -50,6 +50,7 @@ const SIMManager = lazy(() => import('@/pages/SIMManager'));
 const GSheetHub = lazy(() => import('@/pages/GSheetHub'));
 const OzonSheetsHub = lazy(() => import('@/pages/OzonSheetsHub'));
 const IntegrationHub = lazy(() => import('@/pages/IntegrationHub'));
+const MarketplaceHub = lazy(() => import('@/pages/MarketplaceHub'));
 const LaborManagement = lazy(() => import('@/pages/LaborManagement'));
 const Analytics = lazy(() => import('@/pages/Analytics'));
 const Memory = lazy(() => import('@/pages/Memory'));
@@ -203,6 +204,7 @@ function AppRoutes() {
         <Route path="sim-manager" element={<GuardedPage component={SIMManager} title="SIM / IMEI TAC Registry" permission="tools.use" />} />
         <Route path="gsheet" element={<GuardedPage component={GSheetHub} title="Daily G-Sheet Tracker" permission="tools.use" />} />
         <Route path="ozon-sheets" element={<GuardedPage component={OzonSheetsHub} title="Ozon Live Sheet Pipeline" permission="tools.use" />} />
+        <Route path="marketplace" element={<GuardedPage component={MarketplaceHub} title="Marketplace API Hub — Ozon / Wildberries / Yandex" permission="integrations.manage" />} />
         <Route path="integrations" element={<GuardedPage component={IntegrationHub} title="ERP / OMS Integration Hub" permission="integrations.manage" />} />
         <Route path="labor" element={<GuardedPage component={LaborManagement} title="Labor & UPH Management" permission="labor.manage" />} />
         <Route path="analytics" element={<GuardedPage component={Analytics} title="Operational Analytics & KPIs" permission="reports.view" />} />

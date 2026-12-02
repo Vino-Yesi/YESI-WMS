@@ -406,6 +406,7 @@ export const ROUTE_PERMISSIONS: Record<string, WmsPermission> = {
   '/gsheet': 'tools.use',
   '/ozon-sheets': 'tools.use',
   '/integrations': 'integrations.manage',
+  '/marketplace': 'integrations.manage',
   '/labor': 'labor.manage',
   '/analytics': 'reports.view',
   '/memory': 'memory.manage',

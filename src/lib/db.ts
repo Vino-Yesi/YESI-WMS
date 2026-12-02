@@ -3,6 +3,15 @@ import waveData from '@/data/ozon-wave.json';
 import { hashPasswordLocal, isHashedSecret, verifyPasswordLocal } from './security';
 import { runtimeConfig } from './config';
 import { enqueueCloudOperation } from './supabaseSync';
+import type {
+  MarketplaceId,
+  AuthMethod,
+  ConnectionStatus,
+  SecretFingerprint,
+  MarketplaceOrder,
+  MarketplaceSyncLogRecord,
+  MarketplaceEventRecord,
+} from './marketplace/types';
 
 /**
  * Active tenancy defaults. Every locally-stored operational row is tagged with
@@ -745,6 +754,55 @@ export interface TelemetryEvent {
   synced: 0 | 1;
 }
 
+// ─── Marketplace integration rows (v11) ────────────────────────────────
+
+/** Metadata row for a marketplace connection. Secrets are NOT here. */
+export interface MarketplaceConnectionRow {
+  id?: number;
+  connectionId: string;
+  marketplace: MarketplaceId;
+  authMethod: AuthMethod;
+  name: string;
+  status: ConnectionStatus;
+  lastError?: string;
+  lastSync?: string;
+  /** Ozon numeric client id — non-secret, shown in the UI */
+  clientIdentifier?: string;
+  /** Yandex OAuth client id — public value */
+  oauthClientId?: string;
+  /** campaign ids (Yandex) / warehouse ids (WB) / store scopes */
+  scopes: string[];
+  tenantCode: string;
+  warehouseCode: string;
+  autoPull: 0 | 1;
+  pullIntervalMinutes: number;
+  /** AES-GCM sealed secrets envelope (see marketplace/vault.ts) */
+  vaultEnvelope?: { prefix: string; iv: string; data: string };
+  /** fingerprints only — never the secrets themselves */
+  secretFingerprints?: Record<string, SecretFingerprint>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MarketplaceOrderRow extends MarketplaceOrder {
+  id?: number;
+  recordKey: string;
+  updatedAt: string;
+}
+
+export type MarketplaceSyncLogRow = MarketplaceSyncLogRecord;
+
+export interface MarketplaceEventRow extends Omit<MarketplaceEventRecord, 'direction'> {
+  direction: 'push';
+}
+
+export interface WebhookEventRow {
+  id?: number;
+  eventId: string;
+  seenAt: string;
+  cutoffHint?: number;
+}
+
 /** Sellable units of one balance row (mirrors the SQL generated column). */
 export function availableQty(b: Pick<StockBalance, 'onHandQty' | 'reservedQty' | 'quarantineQty'>): number {
   return Math.max(0, (b.onHandQty || 0) - (b.reservedQty || 0) - (b.quarantineQty || 0));
@@ -796,6 +854,12 @@ class VortexDB extends Dexie {
   stockBalances!: Table<StockBalance>;
   outboxEvents!: Table<OutboxEvent>;
   telemetryEvents!: Table<TelemetryEvent>;
+  // v11 tables (marketplace integrations — secrets live in the separate vault DB)
+  marketplaceConnections!: Table<MarketplaceConnectionRow>;
+  marketplaceOrders!: Table<MarketplaceOrderRow>;
+  marketplaceSyncLogs!: Table<MarketplaceSyncLogRow>;
+  marketplaceEvents!: Table<MarketplaceEventRow>;
+  webhookEvents!: Table<WebhookEventRow>;
 
   constructor() {
     super('VortexWMS');
@@ -900,13 +964,30 @@ class VortexDB extends Dexie {
       returns: '++id, orderId, sku, tenantCode, warehouseCode, [tenantCode+warehouseCode]',
       auditLogs: '++id, timestamp, action, operator',
     });
+
+    // v11 — marketplace integrations (Ozon / Wildberries / Yandex Market).
+    // NOTE: credential secrets are NOT stored here — they live encrypted in the
+    // dedicated vault IndexedDB (src/lib/marketplace/vault.ts). This DB holds
+    // only metadata, fingerprints, raw normalized orders, sync logs, and the
+    // idempotent push queue.
+    this.version(11).stores({
+      marketplaceConnections:
+        '++id, &connectionId, marketplace, status, autoPull, tenantCode, warehouseCode, updatedAt',
+      marketplaceOrders:
+        '++id, &recordKey, connectionId, marketplace, marketplaceOrderId, status, updatedAt',
+      marketplaceSyncLogs:
+        '++id, connectionId, marketplace, direction, status, createdAt',
+      marketplaceEvents:
+        '++id, &eventId, &idempotencyKey, connectionId, status, nextRetryAt, createdAt',
+      webhookEvents: '++id, &eventId, seenAt',
+    });
   }
 }
 
 export const db = new VortexDB();
 
 // Audit log helper (writes locally + queues cloud audit trail)
-export async function logAction(action: string, details: string, operator: string) {
+export async function logAction(action: string, details: string, operator: string = 'system') {
   try {
     await db.auditLogs.add({
       action,

@@ -2,11 +2,28 @@ import { db } from './db';
 import { runSheetSync } from './ozonSheetSync';
 import { detectPressureScenarios } from './criticalWorkflow';
 import { useAppStore } from './store';
+import { runDueAutoPulls } from './marketplace/syncEngine';
 
 let automationTimer: ReturnType<typeof setInterval> | null = null;
 
 export async function runAutomationChecks(operator: string): Promise<string[]> {
   const alerts: string[] = [];
+
+  // Marketplace autopull: connections flagged autoPull are drained on their
+  // configured interval (Ozon / Wildberries / Yandex Market).
+  try {
+    const pulled = await runDueAutoPulls(operator);
+    for (const line of pulled) {
+      alerts.push(`Marketplace pull: ${line}`);
+      useAppStore.getState().addNotification({
+        title: 'Marketplace Orders Pulled',
+        message: line,
+        type: 'success',
+      });
+    }
+  } catch {
+    // autopull is best-effort; the gateway records failures per connection
+  }
 
   const configs = await db.sheetSyncConfigs.where('autoSync').equals(1).toArray();
   for (const config of configs) {
