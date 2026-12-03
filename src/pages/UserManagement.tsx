@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { db, logAction } from '@/lib/db';
 import { useAuth } from '@/lib/auth';
@@ -6,14 +6,26 @@ import { hashPasswordLocal } from '@/lib/security';
 import { supabase, WMS_TENANT_CODE } from '@/lib/supabase';
 import {
   Users, Plus, Shield, User, Trash2, X, UserCog, ScrollText, Clock, Pencil, KeyRound, Check,
+  Send, Link2, Unlink, Bot, Loader2,
 } from 'lucide-react';
+import {
+  saveTelegramBotConfig,
+  clearTelegramBotConfig,
+  getTelegramBotConfigStatus,
+  testTelegramBot,
+  generateTelegramLinkCode,
+  pollTelegramLink,
+  unlinkTelegramChat,
+  listTelegramLinks,
+} from '@/lib/telegram/bot';
+import type { TelegramLinkRow } from '@/lib/db';
 import type { User as UserType, AuditLog } from '@/lib/db';
 
 type Role = 'admin' | 'operator' | 'supervisor';
 
 export default function UserManagement() {
   const { isAdmin, user: currentUser } = useAuth();
-  const [tab, setTab] = useState<'users' | 'logs'>('users');
+  const [tab, setTab] = useState<'users' | 'logs' | 'telegram'>('users');
   const [users, setUsers] = useState<UserType[]>([]);
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [showAddForm, setShowAddForm] = useState(false);
@@ -202,6 +214,100 @@ export default function UserManagement() {
     return 'bg-white/[0.05] text-text-secondary';
   };
 
+  // ─── Telegram 2FA (bot-delivered login codes) ─────────────────────────────
+  const [tgToken, setTgToken] = useState('');
+  const [tgEnforce, setTgEnforce] = useState(false);
+  const [tgApiBase, setTgApiBase] = useState('');
+  const [tgStatus, setTgStatus] = useState<{ configured: boolean; fingerprintMasked?: string; enforce?: boolean; apiBaseUrl?: string } | null>(null);
+  const [tgMsg, setTgMsg] = useState<{ kind: 'ok' | 'err' | 'info'; text: string } | null>(null);
+  const [tgBusy, setTgBusy] = useState(false);
+  const [tgLinks, setTgLinks] = useState<TelegramLinkRow[]>([]);
+  const [tgLinking, setTgLinking] = useState<{ username: string; code: string } | null>(null);
+
+  const loadTelegram = useCallback(async () => {
+    setTgStatus(await getTelegramBotConfigStatus());
+    setTgLinks(await listTelegramLinks());
+  }, []);
+
+  useEffect(() => {
+    if (isAdmin) void loadTelegram();
+  }, [isAdmin, loadTelegram]);
+
+  const handleSaveBotConfig = async () => {
+    if (!tgToken.trim()) {
+      setTgMsg({ kind: 'err', text: 'Paste the BotFather token first.' });
+      return;
+    }
+    setTgBusy(true);
+    try {
+      const probe = await testTelegramBot({ token: tgToken.trim(), apiBaseUrl: tgApiBase.trim() || undefined });
+      if (!probe.ok) {
+        setTgMsg({ kind: 'err', text: `Probe failed: ${probe.message}` });
+        return;
+      }
+      const { fingerprintMasked } = await saveTelegramBotConfig({
+        token: tgToken.trim(),
+        enforce: tgEnforce,
+        apiBaseUrl: tgApiBase.trim() || undefined,
+        operator: currentUser?.username || 'admin',
+      });
+      setTgMsg({ kind: 'ok', text: `Sealed ${fingerprintMasked} — bot @${probe.botUsername} verified.` });
+      setTgToken('');
+      await loadTelegram();
+    } catch (e) {
+      setTgMsg({ kind: 'err', text: e instanceof Error ? e.message : 'Save failed.' });
+    } finally {
+      setTgBusy(false);
+    }
+  };
+
+  const handleClearBotConfig = async () => {
+    setTgBusy(true);
+    try {
+      await clearTelegramBotConfig(currentUser?.username || 'admin');
+      setTgMsg({ kind: 'info', text: 'Bot token wiped.' });
+      await loadTelegram();
+    } finally {
+      setTgBusy(false);
+    }
+  };
+
+  const handleLinkChat = async (username: string) => {
+    setTgBusy(true);
+    setTgMsg(null);
+    try {
+      const code = await generateTelegramLinkCode(username, currentUser?.username || 'admin');
+      setTgLinking({ username, code });
+      const row = await pollTelegramLink(username, currentUser?.username || 'admin', {
+        deadlineMs: 90_000,
+        isCancelled: () => tgLinkingRef.current?.username !== username,
+      });
+      if (row) {
+        setTgMsg({ kind: 'ok', text: `Linked “${row.chatName}” for ${username}.` });
+      } else {
+        setTgMsg({ kind: 'err', text: `No /start ${code} message arrived within 90 s — try again.` });
+      }
+      setTgLinking(null);
+      await loadTelegram();
+    } catch (e) {
+      setTgMsg({ kind: 'err', text: e instanceof Error ? e.message : 'Link failed.' });
+      setTgLinking(null);
+    } finally {
+      setTgBusy(false);
+    }
+  };
+
+  const tgLinkingRef = useRef<{ username: string; code: string } | null>(null);
+  useEffect(() => {
+    tgLinkingRef.current = tgLinking;
+  }, [tgLinking]);
+
+  const handleUnlinkChat = async (username: string) => {
+    await unlinkTelegramChat(username, currentUser?.username || 'admin');
+    await loadTelegram();
+    setTgMsg({ kind: 'info', text: `Unlinked Telegram chat for ${username}.` });
+  };
+
   if (!isAdmin) {
     return (
       <div className="glass-panel rounded-lg p-8 text-center max-w-md mx-auto mt-12">
@@ -280,6 +386,21 @@ export default function UserManagement() {
         >
           <ScrollText className="w-3.5 h-3.5" />
           Audit logs
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setTab('telegram');
+            void loadTelegram();
+          }}
+          className={`px-4 py-2 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 ${
+            tab === 'telegram'
+              ? 'bg-accent-sky/20 text-accent-sky border border-accent-sky/30'
+              : 'bg-white/[0.02] text-text-secondary border border-white/[0.06]'
+          }`}
+        >
+          <Send className="w-3.5 h-3.5" />
+          Telegram 2FA
         </button>
       </div>
 
@@ -470,6 +591,150 @@ export default function UserManagement() {
               <strong className="text-white/70">supervisor</strong> — operations oversight ·{' '}
               <strong className="text-white/70">operator</strong> — floor workflows
             </p>
+          </motion.div>
+        )}
+
+        {tab === 'telegram' && (
+          <motion.div
+            key="telegram"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            className="glass-panel rounded-xl border border-white/[0.06] p-4 space-y-4"
+          >
+            <div className="flex items-center gap-2">
+              <Send className="w-4 h-4 text-accent-sky" />
+              <h3 className="text-sm font-semibold text-text-primary">Telegram bot 2FA — one-time login codes</h3>
+              {tgStatus?.configured && (
+                <span className="ml-auto text-[10px] px-2 py-0.5 rounded-full bg-accent-green/15 text-accent-green font-mono">
+                  token {tgStatus.fingerprintMasked} {tgStatus.enforce ? '· enforce' : '· fail-open'}
+                </span>
+              )}
+            </div>
+
+            <p className="text-[11px] text-text-secondary">
+              Operators with a linked chat receive a 6-digit code from the bot after their password verifies —
+              exactly like a TS-WMS code bot. Uses the free Bot API from the browser (long polling, no webhook,
+              no server) — $0/month. The token is sealed AES-GCM-256 and only a masked fingerprint is kept.
+              Delivery failure fails open (audited) unless <strong className="text-white/70">enforce</strong> is set.
+            </p>
+
+            <div className="grid grid-cols-1 md:grid-cols-[2fr_1fr_auto_auto] gap-2 items-end">
+              <div>
+                <label className="text-[10px] uppercase tracking-widest text-text-secondary block mb-1">BotFather token (sealed on save)</label>
+                <input
+                  type="password"
+                  value={tgToken}
+                  onChange={(e) => setTgToken(e.target.value)}
+                  placeholder="123456:AAEx…"
+                  className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-sm font-mono"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] uppercase tracking-widest text-text-secondary block mb-1">API base override (optional)</label>
+                <input
+                  value={tgApiBase}
+                  onChange={(e) => setTgApiBase(e.target.value)}
+                  placeholder="https://api.telegram.org"
+                  className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-sm font-mono"
+                />
+              </div>
+              <label className="flex items-center gap-1.5 text-xs text-text-secondary pb-2">
+                <input type="checkbox" checked={tgEnforce} onChange={(e) => setTgEnforce(e.target.checked)} className="accent-sky-400" />
+                enforce
+              </label>
+              <div className="flex gap-2 pb-0.5">
+                <button
+                  type="button"
+                  onClick={handleSaveBotConfig}
+                  disabled={tgBusy}
+                  className="px-3 py-2 rounded-lg text-xs font-semibold bg-accent-sky/20 text-accent-sky border border-accent-sky/30 hover:bg-accent-sky/30 disabled:opacity-40 flex items-center gap-1.5"
+                >
+                  {tgBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                  Probe &amp; seal
+                </button>
+                {tgStatus?.configured && (
+                  <button
+                    type="button"
+                    onClick={handleClearBotConfig}
+                    disabled={tgBusy}
+                    className="px-3 py-2 rounded-lg text-xs font-semibold bg-accent-red/15 text-accent-red border border-accent-red/30 hover:bg-accent-red/25 disabled:opacity-40"
+                  >
+                    Wipe
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {tgMsg && (
+              <p className={`text-[11px] ${tgMsg.kind === 'ok' ? 'text-accent-green' : tgMsg.kind === 'err' ? 'text-accent-red' : 'text-text-secondary'}`}>
+                {tgMsg.text}
+              </p>
+            )}
+
+            <div className="border border-white/[0.06] rounded-xl overflow-hidden">
+              <div className="px-3 py-2 border-b border-white/[0.06] flex items-center gap-2 bg-white/[0.02]">
+                <Bot className="w-3.5 h-3.5 text-accent-sky" />
+                <span className="text-xs font-semibold text-text-primary">Operator chats ({tgLinks.length} linked)</span>
+              </div>
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-left text-text-secondary border-b border-white/[0.06]">
+                    <th className="px-3 py-2 font-medium">Operator</th>
+                    <th className="px-3 py-2 font-medium">Linked chat</th>
+                    <th className="px-3 py-2 font-medium">Since</th>
+                    <th className="px-3 py-2 font-medium text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.map((u) => {
+                    const link = tgLinks.find((l) => l.username === u.username.toLowerCase());
+                    const linking = tgLinking?.username === u.username;
+                    return (
+                      <tr key={String(u.id)} className="border-b border-white/[0.04] last:border-0">
+                        <td className="px-3 py-2 text-text-primary font-mono">{u.username}</td>
+                        <td className="px-3 py-2 text-text-secondary">
+                          {linking ? (
+                            <span className="inline-flex items-center gap-2 text-accent-sky">
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                              send <span className="font-mono text-white">/start {tgLinking?.code}</span> to the bot in Telegram (90 s)…
+                            </span>
+                          ) : link ? (
+                            <>
+                              {link.chatName} <span className="font-mono text-white/40">({link.chatId})</span>
+                            </>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-text-secondary">{link ? link.linkedAt.slice(0, 16).replace('T', ' ') : '—'}</td>
+                        <td className="px-3 py-2 text-right">
+                          {linking ? null : link ? (
+                            <button
+                              type="button"
+                              onClick={() => void handleUnlinkChat(u.username)}
+                              className="inline-flex items-center gap-1 text-accent-red/80 hover:text-accent-red"
+                            >
+                              <Unlink className="w-3 h-3" /> Unlink
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => void handleLinkChat(u.username)}
+                              disabled={tgBusy}
+                              className="inline-flex items-center gap-1 text-accent-sky hover:text-accent-sky/80 disabled:opacity-40"
+                            >
+                              <Link2 className="w-3 h-3" /> Link chat
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {users.length === 0 && <p className="text-xs text-text-secondary text-center py-6">Create operators first.</p>}
+            </div>
           </motion.div>
         )}
 

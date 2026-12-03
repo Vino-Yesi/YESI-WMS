@@ -29,6 +29,13 @@ import {
 } from './supabase';
 import { safeLocalStorage, safeSessionStorage, safeRandomId } from './safeStorage';
 import { broadcastSessionEvent, onSessionEvent, shouldForceSignOut } from './sessionSync';
+import {
+  otpEnforceMode,
+  otpHoldDecision,
+  requestLoginOtp,
+  telegramOtpRequiredFor,
+  verifyLoginOtp,
+} from './telegram/otp';
 
 export interface AuthUser {
   id: number | string;
@@ -81,7 +88,8 @@ export interface LoginOutcome {
     | 'WAREHOUSE_FORBIDDEN'
     | 'TENANT_REQUIRED'
     | 'PASSWORD_CHANGE_REQUIRED'
-    | 'BOOTSTRAP_REQUIRED';
+    | 'BOOTSTRAP_REQUIRED'
+    | 'OTP_REQUIRED';
   message?: string;
   lockedUntil?: string;
   remainingAttempts?: number;
@@ -116,6 +124,12 @@ interface AuthContextType {
     newPassword: string;
     username?: string;
   }) => Promise<RotatePasswordResult>;
+  /** v1.7 — verify the Telegram one-time code for the pending login. */
+  verifyTelegramOtp: (code: string) => Promise<LoginOutcome>;
+  /** v1.7 — re-send the Telegram code for the pending login (30 s cooldown). */
+  resendTelegramOtp: () => Promise<LoginOutcome>;
+  /** v1.7 — operator awaiting Telegram code verification. */
+  pendingOtpUser: AuthUser | null;
   isAdmin: boolean;
   isSupervisor: boolean;
   can: (permission: string) => boolean;
@@ -141,6 +155,9 @@ const AuthContext = createContext<AuthContextType>({
   }),
   bootstrapFirstAdmin: async () => ({ ok: false, code: 'BOOTSTRAP_REQUIRED', message: 'Auth provider not mounted' }),
   rotatePassword: async () => ({ ok: false, code: 'AUTH_REQUIRED', message: 'Not authenticated' }),
+  verifyTelegramOtp: async () => ({ ok: false, code: 'INVALID_CREDENTIALS', message: 'Auth provider not mounted' }),
+  resendTelegramOtp: async () => ({ ok: false, code: 'INVALID_CREDENTIALS', message: 'Auth provider not mounted' }),
+  pendingOtpUser: null,
   isAdmin: false,
   isSupervisor: false,
   can: () => false,
@@ -205,6 +222,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
    * session, so the operator can rotate it before touching floor data.
    */
   const [pendingRotation, setPendingRotation] = useState<{ user: AuthUser; sessionToken: string | null } | null>(null);
+  // v1.7 — Telegram second factor: credentials verified, session withheld until the bot code checks out.
+  const [pendingOtp, setPendingOtp] = useState<{ user: AuthUser; sessionToken: string | null } | null>(null);
   const lastActivityRef = useRef<number>(Date.now());
   const userRef = useRef<AuthUser | null>(null);
 
@@ -364,6 +383,87 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [user, logout]);
 
+  // ─── v1.7 Telegram second factor ────────────────────────────────────────
+  // Runs after credentials are VERIFIED, before the session is issued: if the
+  // operator has a linked Telegram chat and the bot is configured, a 6-digit
+  // code is sent by the bot and login pauses at an OTP step (like the TS-WMS
+  // code bot). Delivery failure fails open (audited) unless enforce=true.
+  const maybeTelegramOtpHold = useCallback(
+    async (sessionUser: AuthUser, sessionToken: string | null): Promise<LoginOutcome | null> => {
+      try {
+        const enabled = await telegramOtpRequiredFor(sessionUser.username);
+        if (!enabled) return null;
+        const send = await requestLoginOtp(sessionUser.username, sessionUser.displayName);
+        const enforce = await otpEnforceMode();
+        const verdict = otpHoldDecision(enabled, send, enforce);
+        if (verdict === 'otp' || verdict === 'otp_delivery_failed') {
+          setPendingOtp({ user: sessionUser, sessionToken });
+          await logAction(
+            'LOGIN_2FA_CHALLENGE',
+            `Telegram code ${verdict === 'otp' ? 'sent' : 'NOT delivered (enforced)'} for ${sessionUser.username}`,
+            sessionUser.displayName,
+          );
+          return {
+            ok: false,
+            code: 'OTP_REQUIRED',
+            message: send.message || 'A one-time code was sent to your Telegram.',
+            pendingUser: sessionUser,
+            pendingSessionToken: sessionToken,
+          };
+        }
+        if (verdict === 'fail_open') {
+          await logAction(
+            'LOGIN_2FA_FAIL_OPEN',
+            `Telegram delivery failed for ${sessionUser.username}; signed in without second factor (enforce=off)`,
+            sessionUser.displayName,
+          );
+        }
+        return null;
+      } catch (e) {
+        // The second factor must never brick login: on internal error fail open, audited.
+        await logAction(
+          'LOGIN_2FA_FAIL_OPEN',
+          `2FA check error for ${sessionUser.username}: ${e instanceof Error ? e.message : 'unknown'}; fail-open`,
+          sessionUser.displayName,
+        ).catch(() => undefined);
+        return null;
+      }
+    },
+    [],
+  );
+
+  const verifyTelegramOtp = useCallback(
+    async (code: string): Promise<LoginOutcome> => {
+      if (!pendingOtp) {
+        return { ok: false, code: 'INVALID_CREDENTIALS', message: 'No pending Telegram verification — sign in again.' };
+      }
+      const result = await verifyLoginOtp(pendingOtp.user.username, code);
+      if (!result.ok) {
+        setLastAuthError(result.message);
+        return { ok: false, code: 'INVALID_CREDENTIALS', message: result.message };
+      }
+      const hold = pendingOtp;
+      setPendingOtp(null);
+      await persistEncryptedSession(hold.user, hold.sessionToken);
+      await logAction('LOGIN_2FA_SUCCESS', `User ${hold.user.username} completed Telegram 2FA login`, hold.user.displayName);
+      return { ok: true, pendingUser: hold.user };
+    },
+    [pendingOtp, persistEncryptedSession],
+  );
+
+  const resendTelegramOtp = useCallback(async (): Promise<LoginOutcome> => {
+    if (!pendingOtp) {
+      return { ok: false, code: 'INVALID_CREDENTIALS', message: 'No pending Telegram verification — sign in again.' };
+    }
+    const send = await requestLoginOtp(pendingOtp.user.username, pendingOtp.user.displayName);
+    if (!send.sent) {
+      setLastAuthError(send.message);
+      return { ok: false, code: 'OTP_REQUIRED', message: send.message };
+    }
+    setLastAuthError(null);
+    return { ok: false, code: 'OTP_REQUIRED', message: send.message };
+  }, [pendingOtp]);
+
   const loginDetailed = useCallback(
     async (username: string, password: string, requestedWarehouse?: string): Promise<LoginOutcome> => {
       const cleanUser = username.trim();
@@ -502,6 +602,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 };
               }
 
+              const otpHold = await maybeTelegramOtpHold(sessionUser, data.session_token || null);
+              if (otpHold) return otpHold;
               await persistEncryptedSession(sessionUser, data.session_token || null);
               return { ok: true };
             }
@@ -564,6 +666,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             };
           }
 
+          const otpHold = await maybeTelegramOtpHold(sessionUser, null);
+          if (otpHold) return otpHold;
           await persistEncryptedSession(sessionUser, null);
           await logAction('LOGIN_EDGE_SUCCESS', `User ${found.username} authenticated offline (${targetWh})`, found.displayName);
           return { ok: true };
@@ -898,6 +1002,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       getBootstrapStatus,
       bootstrapFirstAdmin,
       rotatePassword,
+      verifyTelegramOtp,
+      resendTelegramOtp,
+      pendingOtpUser: pendingOtp?.user ?? null,
       isAdmin: user?.role === 'admin',
       isSupervisor: user?.role === 'admin' || user?.role === 'supervisor',
       can,
@@ -918,9 +1025,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       canAccessModule,
       updateUser,
       pendingRotation,
+      pendingOtp,
       getBootstrapStatus,
       bootstrapFirstAdmin,
       rotatePassword,
+      verifyTelegramOtp,
+      resendTelegramOtp,
     ]
   );
 

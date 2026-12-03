@@ -4,7 +4,7 @@ import { useAuth, type BootstrapStatus } from '@/lib/auth';
 import { validatePasswordStrength } from '@/lib/db';
 import { WMS_DEFAULT_WAREHOUSE, WMS_TENANT_CODE } from '@/lib/supabase';
 import { listCloudWarehouses } from '@/lib/supabaseSync';
-import { Eye, EyeOff, Hexagon, Sparkles, Shield, Zap, Package, KeyRound, UserPlus } from 'lucide-react';
+import { Eye, EyeOff, Hexagon, Sparkles, Shield, Zap, Package, KeyRound, UserPlus, Send, ShieldCheck } from 'lucide-react';
 import { Navigate, useNavigate } from 'react-router-dom';
 
 function Starfield() {
@@ -90,7 +90,7 @@ const FEATURES = [
   { icon: Sparkles, label: 'Adaptation' },
 ];
 
-type LoginMode = 'signin' | 'bootstrap' | 'rotate';
+type LoginMode = 'signin' | 'bootstrap' | 'rotate' | 'otp';
 
 export default function Login() {
   const {
@@ -100,6 +100,8 @@ export default function Login() {
     getBootstrapStatus,
     bootstrapFirstAdmin,
     rotatePassword,
+    verifyTelegramOtp,
+    resendTelegramOtp,
   } = useAuth();
   const navigate = useNavigate();
   const [username, setUsername] = useState('');
@@ -121,6 +123,16 @@ export default function Login() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [rotateUser, setRotateUser] = useState('');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpHint, setOtpHint] = useState('');
+  const [resendIn, setResendIn] = useState(0);
+
+  const otpTickerActive = resendIn > 0;
+  useEffect(() => {
+    if (!otpTickerActive) return;
+    const t = setInterval(() => setResendIn((v) => (v > 0 ? v - 1 : 0)), 1000);
+    return () => clearInterval(t);
+  }, [otpTickerActive]);
 
   useEffect(() => {
     let cancelled = false;
@@ -182,6 +194,14 @@ export default function Login() {
           setNotice(outcome.message || 'This credential must be rotated before use.');
           return;
         }
+        if (outcome.code === 'OTP_REQUIRED') {
+          setMode('otp');
+          setOtpCode('');
+          setOtpHint(outcome.message || 'A one-time code was sent to your Telegram.');
+          setResendIn(30);
+          setPassword('');
+          return;
+        }
         fail(outcome.message || 'Invalid credentials. Check username and password.');
       } else {
         navigate('/', { replace: true });
@@ -191,6 +211,51 @@ export default function Login() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setNotice('');
+    setLoading(true);
+    try {
+      const outcome = await verifyTelegramOtp(otpCode.trim());
+      if (outcome.ok) {
+        navigate('/', { replace: true });
+      } else {
+        setOtpCode('');
+        setError(outcome.message || 'Verification failed.');
+        setShake(true);
+        setTimeout(() => setShake(false), 500);
+      }
+    } catch {
+      setError('Verification failed. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (resendIn > 0 || loading) return;
+    setError('');
+    setLoading(true);
+    try {
+      const outcome = await resendTelegramOtp();
+      setOtpHint(outcome.message || 'A new code was sent.');
+      setResendIn(30);
+    } catch {
+      setError('Could not resend — try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleBackToSignIn = () => {
+    setMode('signin');
+    setOtpCode('');
+    setOtpHint('');
+    setError('');
+    setNotice('');
   };
 
   const handleBootstrap = async (e: React.FormEvent) => {
@@ -371,13 +436,15 @@ export default function Login() {
                   </div>
                 </motion.div>
                 <h1 className="text-xl font-semibold tracking-tight">
-                  {mode === 'bootstrap' ? 'First-Run Setup' : mode === 'rotate' ? 'Credential Rotation' : 'Yesi-WMS Lite'}
+                  {mode === 'bootstrap' ? 'First-Run Setup' : mode === 'rotate' ? 'Credential Rotation' : mode === 'otp' ? 'Two-Factor Verification' : 'Yesi-WMS Lite'}
                 </h1>
                 <p className="text-xs text-white/40 mt-1 flex items-center gap-1.5 text-center">
                   {mode === 'bootstrap' ? (
                     <UserPlus className="w-3 h-3 text-emerald-400/80 shrink-0" />
                   ) : mode === 'rotate' ? (
                     <KeyRound className="w-3 h-3 text-amber-400/80 shrink-0" />
+                  ) : mode === 'otp' ? (
+                    <Send className="w-3 h-3 text-sky-400/80 shrink-0" />
                   ) : (
                     <Sparkles className="w-3 h-3 text-sky-400/80 shrink-0" />
                   )}
@@ -386,11 +453,90 @@ export default function Login() {
                       ? `Create the first administrator for ${WMS_TENANT_CODE}`
                       : mode === 'rotate'
                         ? 'This account must set a new password before floor access'
-                        : 'Sign in to your warehouse floor'}
+                        : mode === 'otp'
+                          ? 'Your password checked out — confirm the bot code'
+                          : 'Sign in to your warehouse floor'}
                   </span>
                 </p>
               </div>
 
+              {mode === 'otp' ? (
+              <form onSubmit={handleVerifyOtp} className="space-y-4">
+                <div className="flex items-start gap-3 rounded-xl bg-sky-400/[0.07] border border-sky-400/20 px-4 py-3">
+                  <Send className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs text-sky-100/90 font-medium">Telegram one-time code required</p>
+                    <p className="text-[11px] text-white/50 mt-0.5">{otpHint || 'Check your Telegram chat for the 6-digit code.'}</p>
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[10px] uppercase tracking-[0.18em] text-white/35 font-medium ml-0.5">
+                    One-time code
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    autoFocus
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    onFocus={() => setFocusField('user')}
+                    onBlur={() => setFocusField(null)}
+                    placeholder="••••••"
+                    className={`mt-1.5 w-full rounded-xl bg-white/[0.04] border border-white/[0.08] px-4 py-3 text-center text-2xl tracking-[0.5em] text-white placeholder:text-white/20 focus:outline-none focus:border-sky-400/40 transition-colors font-mono ${
+                      focusField === 'user' ? 'ring-1 ring-sky-400/40' : ''
+                    }`}
+                  />
+                  <p className="text-[10px] text-white/30 mt-1 ml-0.5">
+                    6 digits · sent by the YESI-WMS bot · valid 5 minutes
+                  </p>
+                </div>
+
+                <motion.button
+                  type="submit"
+                  disabled={loading || otpCode.length !== 6}
+                  whileHover={{ scale: loading ? 1 : 1.015 }}
+                  whileTap={{ scale: 0.98 }}
+                  className="group relative w-full py-3.5 rounded-xl font-semibold text-sm text-white overflow-hidden disabled:opacity-40 disabled:cursor-not-allowed mt-1"
+                  style={{
+                    background: 'linear-gradient(135deg, #38bdf8 0%, #3b82f6 45%, #6366f1 100%)',
+                    boxShadow: '0 8px 28px rgba(56,189,248,0.28), inset 0 1px 0 rgba(255,255,255,0.2)',
+                  }}
+                >
+                  <span className="relative flex items-center justify-center gap-2">
+                    {loading ? (
+                      <>
+                        <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                        Verifying code…
+                      </>
+                    ) : (
+                      <>
+                        <ShieldCheck className="w-4 h-4" /> Verify &amp; sign in
+                      </>
+                    )}
+                  </span>
+                </motion.button>
+
+                <div className="flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={handleResendOtp}
+                    disabled={resendIn > 0 || loading}
+                    className="text-[11px] text-sky-300/80 hover:text-sky-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center gap-1.5"
+                  >
+                    <Send className="w-3 h-3" />
+                    {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend code'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleBackToSignIn}
+                    className="text-[11px] text-white/40 hover:text-white/70 transition-colors"
+                  >
+                    Back to sign-in
+                  </button>
+                </div>
+              </form>
+              ) : (
               <form
                 onSubmit={mode === 'bootstrap' ? handleBootstrap : mode === 'rotate' ? handleRotate : handleSubmit}
                 className="space-y-4"
@@ -666,6 +812,7 @@ export default function Login() {
                   </button>
                 )}
               </form>
+              )}
 
               <div className="mt-6 pt-5 border-t border-white/[0.06]">
                 <p className="text-[10px] text-center text-white/25 font-mono tracking-wide">

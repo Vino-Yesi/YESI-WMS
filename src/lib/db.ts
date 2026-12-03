@@ -803,6 +803,32 @@ export interface WebhookEventRow {
   cutoffHint?: number;
 }
 
+/** v1.7 — operator ↔ Telegram chat binding for bot-delivered OTP codes. */
+export interface TelegramLinkRow {
+  id?: number;
+  /** operator username (unique — one chat per operator) */
+  username: string;
+  /** numeric Telegram chat id */
+  chatId: number;
+  chatName?: string;
+  linkedAt: string;
+  linkedBy: string;
+}
+
+/** v1.7 — single active OTP challenge per operator (hash-only, never plaintext). */
+export interface OtpChallengeRow {
+  id?: number;
+  username: string;
+  /** sha256 hex of the 6-digit code */
+  codeHash: string;
+  createdAt: string;
+  expiresAt: string;
+  attempts: number;
+  consumedAt: string | null;
+  /** last send outcome for UI diagnostics ('sent' | 'send_failed') */
+  lastSendStatus: string;
+}
+
 /** Sellable units of one balance row (mirrors the SQL generated column). */
 export function availableQty(b: Pick<StockBalance, 'onHandQty' | 'reservedQty' | 'quarantineQty'>): number {
   return Math.max(0, (b.onHandQty || 0) - (b.reservedQty || 0) - (b.quarantineQty || 0));
@@ -860,6 +886,8 @@ class VortexDB extends Dexie {
   marketplaceSyncLogs!: Table<MarketplaceSyncLogRow>;
   marketplaceEvents!: Table<MarketplaceEventRow>;
   webhookEvents!: Table<WebhookEventRow>;
+  telegramLinks!: Table<TelegramLinkRow>;
+  otpChallenges!: Table<OtpChallengeRow>;
 
   constructor() {
     super('VortexWMS');
@@ -980,6 +1008,11 @@ class VortexDB extends Dexie {
       marketplaceEvents:
         '++id, &eventId, &idempotencyKey, connectionId, status, nextRetryAt, createdAt',
       webhookEvents: '++id, &eventId, seenAt',
+    });
+    // v1.7 — Telegram bot 2FA (login codes delivered by bot, like TS-WMS)
+    this.version(12).stores({
+      telegramLinks: '++id, &username, chatId, linkedAt',
+      otpChallenges: '++id, &username, expiresAt, createdAt',
     });
   }
 }

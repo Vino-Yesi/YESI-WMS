@@ -133,3 +133,9 @@ These are deliberate, documented gaps rather than silent ones:
 - **`xlsx` 0.18.5** is the last release published to npm and carries two advisories (prototype pollution CVE-2023-30533, ReDoS CVE-2024-22363). Patched builds are distributed only from `cdn.sheetjs.com`, which is outside this project's allowed registries. All spreadsheet parsing is therefore funnelled through `src/lib/spreadsheet.ts`, which caps upload size, rejects unsupported types and strips pollution keys before any parsed value reaches business logic. Upgrading the dependency is tracked in `docs/ARCHITECTURE-AND-OPERATIONS.md` → *Accepted dependency risk*.
 - **No live carrier tracking feed.** The tracking view reconstructs a trail from this WMS's own dispatch ledger and states that no in-transit status is inferred.
 - **HSTS is inert on the container's plain-HTTP listener** and takes effect once TLS is terminated in front of it. `preload` is intentionally not enabled.
+
+## Telegram Bot 2FA (v1.7)
+
+One-time login codes delivered by a Telegram bot — free Bot API, no webhook/server.
+Setup: User Management → Telegram 2FA → paste the BotFather token (Probe & seal) → Link chat
+per operator (`/start <CODE>`). See `docs/TELEGRAM-2FA.md`.
