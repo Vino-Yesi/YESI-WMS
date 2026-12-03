@@ -28,6 +28,7 @@ import {
   getActiveServerSessionToken,
 } from './supabase';
 import { safeLocalStorage, safeSessionStorage, safeRandomId } from './safeStorage';
+import { broadcastSessionEvent, onSessionEvent, shouldForceSignOut } from './sessionSync';
 
 export interface AuthUser {
   id: number | string;
@@ -312,11 +313,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const token = getActiveServerSessionToken();
     if (current) {
       void logAction('LOGOUT', `User ${current.username} logged out from ${current.warehouseCode}`, current.displayName);
+      // v1.6 — revoke sibling tabs: sessionStorage is per-tab, so other tabs
+      // would otherwise keep a fully valid session after this logout.
+      broadcastSessionEvent({ type: 'signed-out', operator: current.username });
     }
     if (token && isSupabaseConfigured) {
       void Promise.resolve(supabase.rpc('wms_revoke_session', { p_session_token: token })).catch(() => {});
     }
     clearClientSession();
+  }, [clearClientSession]);
+
+  // v1.6 — cross-tab revocation: another tab signed out or rotated a
+  // credential for the operator signed in HERE → force local sign-out.
+  useEffect(() => {
+    return onSessionEvent((event) => {
+      const current = userRef.current;
+      if (!current || !shouldForceSignOut(event, current.username)) return;
+      void logAction(
+        'SESSION_REVOKED_CROSS_TAB',
+        `Session for ${current.username} revoked by a sibling tab (${event.type})`,
+        current.displayName,
+      );
+      clearClientSession();
+    });
   }, [clearClientSession]);
 
   // Rolling inactivity session timeout (tracked via ref to ensure zero React re-renders on floor pointer/scroll activity)
@@ -839,6 +858,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setPendingRotation(null);
       await persistEncryptedSession(rotated, pendingRotation?.sessionToken ?? getActiveServerSessionToken());
       await logAction('PASSWORD_ROTATED', `Credential rotated for ${targetUser}`, rotated.displayName);
+      // v1.6 — rotation revokes other active sessions for this operator.
+      broadcastSessionEvent({ type: 'rotated', operator: targetUser });
       return { ok: true, message: `Password rotated for ${targetUser}` };
     },
     [pendingRotation, persistEncryptedSession],

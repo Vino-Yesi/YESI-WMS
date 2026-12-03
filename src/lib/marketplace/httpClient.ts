@@ -120,6 +120,26 @@ export class CircuitBreaker {
 
 export const circuitBreaker = new CircuitBreaker();
 
+/**
+ * v1.6 — operator-facing breaker posture for the three marketplaces.
+ * The default breaker key IS the marketplace id (`req.breakerKey ?? req.marketplace`),
+ * so the header traffic-light can read state without touching request internals.
+ */
+export interface MarketplaceBreakerStatus {
+  marketplace: 'ozon' | 'wildberries' | 'yandex';
+  state: string;
+  failures: number;
+  retryInMs: number;
+}
+
+export function marketplaceBreakerPosture(): MarketplaceBreakerStatus[] {
+  const ids: MarketplaceBreakerStatus['marketplace'][] = ['ozon', 'wildberries', 'yandex'];
+  return ids.map((marketplace) => {
+    const st = circuitBreaker.state(marketplace);
+    return { marketplace, ...st };
+  });
+}
+
 const inMemoryAudit: GatewayAuditEntry[] = [];
 const AUDIT_MAX = 200;
 export type AuditSink = (entry: GatewayAuditEntry) => void;

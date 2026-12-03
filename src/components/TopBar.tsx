@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/lib/auth';
 import { useAppStore, type DensityMode } from '@/lib/store';
 import SyncStatus from './SyncStatus';
+import GatewayLights from './GatewayLights';
 import {
   User, Shield, Menu, Bell, X, CheckCircle, AlertTriangle, Info, Rows3, Maximize2, Star, Zap,
 } from 'lucide-react';
@@ -130,6 +131,7 @@ export default function TopBar({ onMenuToggle, sidebarWidth = 220 }: TopBarProps
           <Menu className="w-4 h-4" />
         </button>
         <SyncStatus isOnline={isOnline} />
+        <GatewayLights />
       </div>
 
       <div className="flex items-center gap-2 lg:gap-3">
