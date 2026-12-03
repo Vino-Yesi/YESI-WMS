@@ -186,7 +186,7 @@ export async function detectPressureScenarios(): Promise<PressureScenario[]> {
 
   // 3. Worker Overload Detection
   const activeTasks = await db.workerTasks.where('status').anyOf(['pending', 'in_progress']).toArray();
-  const workers = await db.users.where('role').anyOf(['operator', 'supervisor']).toArray();
+  const workers = (await db.users.toArray()).filter((u) => u.role === 'operator' || u.role === 'supervisor');
   const avgTasksPerWorker = workers.length > 0 ? activeTasks.length / workers.length : 0;
 
   if (avgTasksPerWorker > 15) {
@@ -342,7 +342,7 @@ export async function calculatePressureScore(): Promise<WarehousePressure> {
   const [pendingOrders, inventory, workers, activeTasks, zones, qcHolds] = await Promise.all([
     db.orders.where('status').equals('Pending').toArray(),
     db.inventory.toArray(),
-    db.users.where('role').anyOf(['operator', 'supervisor']).toArray(),
+    db.users.filter((u) => u.role === 'operator' || u.role === 'supervisor').toArray(),
     db.workerTasks.where('status').anyOf(['pending', 'in_progress']).toArray(),
     db.zoneCapacities.toArray(),
     db.qcHolds.where('status').equals('hold').count(),
@@ -433,7 +433,7 @@ async function createExpressWave(orders: { orderId: string }[]) {
 
 async function redistributeTasks() {
   const pending = await db.workerTasks.where('status').equals('pending').toArray();
-  const workers = await db.users.where('role').equals('operator').toArray();
+  const workers = (await db.users.toArray()).filter((u) => u.role === 'operator');
   if (workers.length === 0) return;
 
   const workerLoads: Record<string, number> = {};
