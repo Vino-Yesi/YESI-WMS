@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>YESI-WMS Workflow Catalog</title>
+<style>
+  :root{
+    --ink:#0f172a; --ink2:#334155; --muted:#64748b; --line:#e2e8f0;
+    --accent:#0284c7; --accent2:#0ea5e9; --green:#16a34a; --yellow:#ca8a04; --red:#dc2626;
+    --bg-soft:#f1f5f9; --bg-card:#f8fafc;
+  }
+  *{ box-sizing:border-box; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  body{ font-family:"Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+        color:var(--ink); font-size:9.5pt; line-height:1.5; margin:0; }
+  .cover{ height:252mm; background:linear-gradient(160deg,#0a0f1e 0%,#0c1a33 55%,#0a2540 100%);
+          color:#e2e8f0; page-break-after:always; padding:30mm 22mm; display:flex; flex-direction:column; }
+  .cover .brand{ font-size:10pt; letter-spacing:3px; color:#7dd3fc; text-transform:uppercase; }
+  .cover h1{ font-size:33pt; line-height:1.15; margin:14mm 0 4mm; color:#ffffff; font-weight:800; }
+  .cover .sub{ font-size:13pt; color:#93c5fd; margin-bottom:14mm; max-width:150mm; }
+  .cover .meta{ margin-top:auto; border-top:1px solid #1e3a5f; padding-top:6mm; font-size:9pt; color:#94a3b8; }
+  .cover .meta b{ color:#e2e8f0; }
+  .cover .badges{ display:flex; gap:4mm; margin-top:8mm; flex-wrap:wrap; }
+  .badge{ border:1px solid #1e4a6f; background:rgba(14,165,233,.12); color:#7dd3fc;
+          padding:2.5mm 5mm; border-radius:3mm; font-size:8.5pt; }
+  h2.sec{ font-size:15pt; color:var(--ink); border-bottom:2.5px solid var(--accent); padding-bottom:2mm;
+          margin:0 0 5mm; page-break-before:always; page-break-after:avoid; }
+  h2.sec .n{ color:var(--accent); font-weight:800; margin-right:3mm; }
+  h3{ font-size:11pt; margin:6mm 0 2mm; color:var(--ink); page-break-after:avoid; }
+  h4{ font-size:9.5pt; margin:4mm 0 1.5mm; color:var(--accent); text-transform:uppercase; letter-spacing:.5px; page-break-after:avoid; }
+  p{ margin:0 0 2.5mm; color:var(--ink2); }
+  table{ width:100%; border-collapse:collapse; margin:2mm 0 4mm; page-break-inside:auto; }
+  th{ background:#0c1a33; color:#e2e8f0; text-align:left; padding:2mm 2.6mm; font-size:8.5pt; }
+  td{ border:0.5pt solid var(--line); padding:1.8mm 2.6mm; vertical-align:top; font-size:8.7pt; }
+  tr:nth-child(even) td{ background:var(--bg-soft); }
+  tr{ page-break-inside:avoid; }
+  .k{ color:var(--accent); font-weight:600; }
+  code{ font-family:Consolas, "Courier New", monospace; font-size:8.3pt; background:#eef4fb;
+        border:0.5pt solid #d3e3f3; border-radius:1mm; padding:0.2mm 1.2mm; color:#0b4a76; }
+  .callout{ border-left:3px solid var(--accent); background:var(--bg-card); padding:3mm 4mm;
+            margin:3mm 0; page-break-inside:avoid; font-size:9pt; color:var(--ink2); }
+  .callout.green{ border-color:var(--green); } .callout.yellow{ border-color:var(--yellow); }
+  .callout.red{ border-color:var(--red); }
+  .callout b{ color:var(--ink); }
+  .step{ border:0.75pt solid var(--line); border-radius:2mm; margin:0 0 4mm; page-break-inside:avoid; }
+  .step .head{ background:#0c1a33; color:#fff; padding:2.5mm 4mm; display:flex; justify-content:space-between; align-items:baseline; }
+  .step .head .t{ font-size:11pt; font-weight:700; }
+  .step .head .tag{ font-size:8pt; color:#7dd3fc; }
+  .step .body{ padding:3mm 4mm; }
+  .grid2{ display:grid; grid-template-columns:1fr 1fr; gap:3mm 5mm; margin:2mm 0; }
+  .mini{ border:0.5pt solid var(--line); border-radius:2mm; padding:2.5mm 3mm; background:var(--bg-card); }
+  .mini h5{ margin:0 0 1.5mm; font-size:8.5pt; color:var(--accent); text-transform:uppercase; letter-spacing:.5px; }
+  .mini p{ margin:0; font-size:8.6pt; }
+  ul{ margin:1mm 0 2.5mm 4.5mm; padding:0; color:var(--ink2); }
+  li{ margin-bottom:1.1mm; }
+  .pill{ display:inline-block; font-size:7.8pt; font-weight:700; padding:0.6mm 2.2mm; border-radius:2mm; }
+  .pill.g{ background:#dcfce7; color:#166534; } .pill.y{ background:#fef9c3; color:#713f12; }
+  .pill.r{ background:#fee2e2; color:#991b1b; } .pill.b{ background:#dbeafe; color:#1e40af; }
+  /* sections after the TOC carry page-break-before:always — no extra break here, or Chromium inserts a blank page */
+  .toc h2{ font-size:16pt; margin:0 0 6mm; }
+  .toc ol{ list-style:none; margin:0; padding:0; columns:2; column-gap:10mm; }
+  .toc li{ border-bottom:0.5pt dotted var(--line); padding:2mm 0; font-size:10pt; color:var(--ink2); }
+  .toc li b{ color:var(--accent); margin-right:2mm; }
+  .flow{ display:flex; flex-wrap:wrap; gap:1.6mm; margin:2mm 0 3mm; }
+  .flow .f{ background:#0c1a33; color:#e2e8f0; border-radius:1.5mm; padding:1.6mm 3mm; font-size:8.4pt; }
+  .flow .a{ color:#7dd3fc; align-self:center; font-weight:800; }
+  .sigrow td{ border:none; border-bottom:0.5pt solid var(--ink2); height:11mm; }
+</style>
+</head>
+<body>
+
+<!-- ═══════════ COVER ═══════════ -->
+<div class="cover">
+  <div class="brand">YESI-FZCO · Fulfillment Platform</div>
+  <h1>Workflow Catalog</h1>
+  <div class="sub">Mastering WMS work progress — the complete operational reference for the 12-domain,
+    offline-first warehouse: cloud ACID core, edge transactions, marketplace order pipeline and KPI tracking.</div>
+  <div class="badges">
+    <span class="badge">YESI-WMS v3.1 Enterprise</span>
+    <span class="badge">Supabase PostgreSQL 17 · 53 RLS tables · 29 RPCs</span>
+    <span class="badge">Dexie/IndexedDB edge tier · leased outbox</span>
+    <span class="badge">Ozon · Wildberries · Yandex Market</span>
+  </div>
+  <div class="meta">
+    <b>Audience</b> — warehouse supervisors, operators, shift leads, integration engineers, auditors<br>
+    <b>Companion document</b> — YESI-WMS Developer &amp; Admin Security Protocol (docs/YESI-WMS-Security-Protocol.pdf)<br>
+    <b>Source of truth</b> — README.md, docs/ARCHITECTURE-AND-OPERATIONS.md, docs/WORKFLOW-AND-DEVELOPER-CATALOG.md, src/lib/{lifecycle,allocation,stockBalances,marketplace/*}.ts<br>
+    <b>Generated</b> — <span id="gen-date"></span> · catalog:pdf pipeline (scripts/generate_pdfs.mjs)
+  </div>
+</div>
+
+<!-- ═══════════ TOC ═══════════ -->
+<div class="toc">
+  <h2>Contents</h2>
+  <ol>
+    <li><b>1</b> System at a Glance — 12 domains</li>
+    <li><b>2</b> The Golden Lifecycle (8 transactional steps)</li>
+    <li><b>3</b> Step Deep-Dive: GRN → QC → Putaway</li>
+    <li><b>4</b> Step Deep-Dive: Allocate → Pick → Pack</li>
+    <li><b>5</b> Step Deep-Dive: Dispatch → Returns</li>
+    <li><b>6</b> Marketplace Order Pipeline (Ozon / WB / Yandex)</li>
+    <li><b>7</b> Module Catalog — every screen &amp; its permission</li>
+    <li><b>8</b> Measuring Work Progress — KPIs &amp; dashboards</li>
+    <li><b>9</b> Daily Operations Runbook (shift rhythm)</li>
+    <li><b>10</b> Roles &amp; Responsibilities Matrix</li>
+    <li><b>11</b> Offline, Outbox &amp; Resilience Rules</li>
+    <li><b>12</b> Automation &amp; Alerting</li>
+    <li><b>13</b> Glossary</li>
+    <li><b>A</b> Sign-off sheet</li>
+  </ol>
+</div>
+
+<!-- ═══════════ 1. SYSTEM AT A GLANCE ═══════════ -->
+<h2 class="sec"><span class="n">1</span>System at a Glance — 12 Standardized Domains</h2>
+<p>YESI-WMS runs on two invariants that every workflow below respects: <b>(1) one warehouse at a time</b> — every row is stamped
+<code>tenant_code</code> + <code>warehouse_code</code>; and <b>(2) no invented numbers</b> — every figure the UI shows comes from a real ledger row,
+dispatch timestamp or gateway response. Where a fact is unavailable, the UI says so.</p>
+
+<table>
+  <tr><th style="width:22mm;">Domain</th><th>Contents</th><th style="width:52mm;">Primary modules</th></tr>
+  <tr><td><span class="k">core</span></td><td>Tenants (<code>YESI-FZCO</code>), companies, warehouses (<code>DXB-FC1</code>, <code>SHJ-HUB2</code>), roles, users (bcrypt), sessions, configurations</td><td>Login, Users &amp; RBAC, Settings</td></tr>
+  <tr><td><span class="k">master</span></td><td>UOMs, categories, suppliers, customers, products, SKUs, barcodes (GS1/EAN/UPC/QR), packaging levels</td><td>Inventory Hub, Templates, SIM/TAC</td></tr>
+  <tr><td><span class="k">location</span></td><td>Zones, aisles, racks, levels, bins (<code>PHONE-A-01-01</code>), pick sequence, putaway strategies</td><td>Putaway, Location Barcodes</td></tr>
+  <tr><td><span class="k">inbound</span></td><td>Purchase orders, dock appointments, GRNs, inbound lines, QC inspections, directed putaway tasks</td><td>Dock, Inbound Receiving, QC</td></tr>
+  <tr><td><span class="k">inventory</span></td><td>Multi-dimensional balances (bin × lot × status × serial), append-only ledger, lots/expiry, serials, reservations, cycle counts</td><td>Inventory Hub, Cycle Count, Serial Tracking</td></tr>
+  <tr><td><span class="k">outbound</span></td><td>Sales orders, waves, allocations, pick lists, pick tasks, pack stations, cartons, box types</td><td>Pick &amp; Pack, Wave/Batch, Auditor</td></tr>
+  <tr><td><span class="k">replenish</span></td><td>Min/max forward-pick rules, replenishment tasks, transfers</td><td>Replenishment</td></tr>
+  <tr><td><span class="k">transport</span></td><td>Carriers, shipments, manifests, POD media, dock doors</td><td>Shipping, POD Tracker</td></tr>
+  <tr><td><span class="k">returns</span></td><td>RMA headers/lines, inspection grading, dispositions (RESTOCK, QUARANTINE, SCRAP, RTV)</td><td>Returns / RMA</td></tr>
+  <tr><td><span class="k">integration</span></td><td><code>wms_event_outbox</code> (leased, retry-counted, dead-lettered), webhook inbox, endpoints, connected devices, command idempotency, marketplace connections</td><td>Integrations, Marketplace API Hub, Cloud Monitor</td></tr>
+  <tr><td><span class="k">audit</span></td><td>Immutable audit log, system events, operational telemetry</td><td>Users &amp; RBAC (audit view), Cloud Monitor</td></tr>
+  <tr><td><span class="k">reporting</span></td><td><code>v_wms_kpi_summary</code> (22 columns), <code>v_wms_users_safe</code>, <code>wms_system_metrics</code></td><td>Dashboard, Analytics</td></tr>
+</table>
+
+<div class="callout"><b>Two execution tiers.</b> The <b>edge tier</b> (browser / Tauri, Dexie v10/v11) answers every scan locally from
+dimensional stock and records one idempotency-keyed transaction per lifecycle step. The <b>cloud tier</b> (Supabase PostgreSQL 17)
+owns the authoritative ledger through <code>SECURITY DEFINER</code> RPCs. Scans keep working through Wi-Fi dropouts; the leased outbox
+replays commands with deduplication once connectivity returns.</div>
+
+<!-- ═══════════ 2. GOLDEN LIFECYCLE ═══════════ -->
+<h2 class="sec"><span class="n">2</span>The Golden Lifecycle — 8 Transactional Steps</h2>
+<p>Every unit of stock moves through this chain. Each step is <b>one atomic Dexie transaction locally</b> plus <b>one cloud RPC</b>,
+both keyed by a deterministic idempotency key, so a replayed scan or a retried sync can never double-post.</p>
+
+<div class="flow">
+  <span class="f">1 · GRN</span><span class="a">→</span>
+  <span class="f">2 · QC</span><span class="a">→</span>
+  <span class="f">3 · Putaway</span><span class="a">→</span>
+  <span class="f">4 · Allocate</span><span class="a">→</span>
+  <span class="f">5 · Pick</span><span class="a">→</span>
+  <span class="f">6 · Pack</span><span class="a">→</span>
+  <span class="f">7 · Dispatch</span><span class="a">→</span>
+  <span class="f">8 · RMA</span>
+</div>
+
+<table>
+  <tr><th style="width:8mm;">#</th><th style="width:34mm;">Step</th><th>Local edge function (src/lib)</th><th>Cloud RPC (Supabase)</th><th>Hard guardrail</th></tr>
+  <tr><td>1</td><td><b>Inbound receiving (GRN)</b></td><td><code>lifecycle.receiveInboundTransactional</code></td><td><code>wms_receive_inbound_grn</code> (14 args)</td><td>Receiving <b>never</b> increments allocatable stock; it lands as QC-held inbound rows + directed putaway task</td></tr>
+  <tr><td>2</td><td><b>QC inspection</b></td><td><code>lifecycle.createQcHoldTransactional</code> · <code>dispositionQcHoldTransactional</code></td><td><code>wms_release_qc_hold</code> (supervisor/admin)</td><td>Failed QC freezes the lot into quarantine; release requires role + reason</td></tr>
+  <tr><td>3</td><td><b>Directed putaway</b></td><td><code>lifecycle.completePutawayTransactional</code></td><td><code>wms_complete_putaway_task</code></td><td>Blocked unless QC = <code>passed</code>/<code>released</code> (<code>QC_CHECKPOINT_BLOCKED</code>); bin scan must match the task</td></tr>
+  <tr><td>4</td><td><b>Allocation (FEFO)</b></td><td><code>allocation.allocateOrder</code> · <code>stockBalances.commitAllocationPlan</code></td><td><code>wms_allocate_order_fefo</code></td><td><code>FOR UPDATE</code> row locks; order <code>expiry ASC NULLS LAST, pick_sequence ASC NULLS LAST</code>; shortfall raises <code>ALLOCATION_CONFLICT</code> and reserves nothing</td></tr>
+  <tr><td>5</td><td><b>Picking (scan-verified)</b></td><td><code>lifecycle.confirmPickAndPackTransactional</code> (pick phase)</td><td><code>wms_confirm_pick_task</code></td><td>Scanned bin + lot must equal the reserved bin + lot; qty is taken from exact reservations</td></tr>
+  <tr><td>6</td><td><b>Packing</b></td><td><code>lifecycle.confirmPickAndPackTransactional</code> (pack phase)</td><td><code>wms_confirm_order_packed</code></td><td>Carton + weight confirmation; order → <code>Packed</code>; marketplace ship op queued if channel-mapped</td></tr>
+  <tr><td>7</td><td><b>Carrier dispatch</b></td><td><code>lifecycle.dispatchShipmentTransactional</code></td><td><code>wms_dispatch_order</code></td><td>Gate: <code>Packed</code>/<code>ReadyToShip</code> (+<code>outbound.override</code> to bypass); atomic deduction, shipment/manifest creation, outbox event emission</td></tr>
+  <tr><td>8</td><td><b>Returns (RMA)</b></td><td><code>lifecycle.processReturnTransactional</code></td><td><code>wms_process_return_rma</code></td><td>Graded dispositions only: <code>RESTOCK</code> · <code>QUARANTINE</code> · <code>SCRAP</code> · <code>RTV</code>; restock re-enters stock through the same putaway path</td></tr>
+</table>
+
+<div class="callout yellow"><b>Progress visibility rule.</b> An order's status field is a controlled vocabulary —
+<code>Pending → Picking → Packed → ReadyToShip → Shipped</code> (plus <code>QCHold</code>, <code>CrossDock</code>, <code>Cancelled</code>, <code>Returned</code>).
+Marketplace pulls may update vendor data but are <b>never allowed to downgrade</b> a locally-in-flight status
+(<code>Picking</code>, <code>Packed</code>, <code>QCHold</code>, <code>ReadyToShip</code> are preserved).</div>
+
+<!-- ═══════════ 3. DEEP-DIVE A ═══════════ -->
+<h2 class="sec"><span class="n">3</span>Deep-Dive — GRN, QC &amp; Directed Putaway</h2>
+
+<div class="step">
+  <div class="head"><span class="t">Step 1 · Inbound Receiving (GRN)</span><span class="tag">inbound.execute / inbound.manage</span></div>
+  <div class="body">
+    <div class="grid2">
+      <div class="mini"><h5>Trigger</h5><p>ASN/dock appointment arrives (Dock module) or supplier delivery reaches the dock.</p></div>
+      <div class="mini"><h5>Actor</h5><p>Receiver (operator) at RF station; supervisor for overrides.</p></div>
+      <div class="mini"><h5>Inputs</h5><p>PO/supplier, SKU + barcode scans, lot/expiry (FEFO-critical SKUs), serials/IMEI where tracked, quantities per line.</p></div>
+      <div class="mini"><h5>Outputs</h5><p>GRN header + lines, QC-held inbound rows, directed putaway task(s), audit entries, outbox event.</p></div>
+    </div>
+    <h4>Procedure</h4>
+    <ul>
+      <li>Scan or select the PO → the GRN form locks to its expected lines.</li>
+      <li>Scan each SKU; capture lot number + expiry for lot-controlled items, serial/IMEI for serialized items.</li>
+      <li>Confirm quantities → <code>receiveInboundTransactional</code> writes GRN + inbound rows in one transaction (idempotency key binds the GRN attempt).</li>
+      <li>Cloud replay via <code>wms_receive_inbound_grn</code> (atomic GRN + lot + QC hold <b>or</b> directed putaway task).</li>
+    </ul>
+    <div class="callout red"><b>Never-do:</b> receiving must not create allocatable balances. Stock only becomes pickable at Step 3 completion — this prevents phantom availability from unverified receipts.</div>
+  </div>
+</div>
+
+<div class="step">
+  <div class="head"><span class="t">Step 2 · QC Inspection &amp; Holds</span><span class="tag">qc.inspect / qc.release</span></div>
+  <div class="body">
+    <div class="grid2">
+      <div class="mini"><h5>Trigger</h5><p>GRN lines land in QC-hold; spot checks or supplier risk rules.</p></div>
+      <div class="mini"><h5>Decisions</h5><p><span class="pill g">passed → putaway</span> <span class="pill y">quarantine → hold</span> <span class="pill r">failed → scrap/RTV</span></p></div>
+      <div class="mini"><h5>Records</h5><p><code>qcHolds</code> row (status, reason, inspector), disposition timestamp, audit trail.</p></div>
+      <div class="mini"><h5>Release</h5><p><code>dispositionQcHoldTransactional</code> locally; <code>wms_release_qc_hold</code> enforces supervisor/admin-only server-side.</p></div>
+    </div>
+    <h4>Procedure</h4>
+    <ul>
+      <li>Open QC Management → held lots queue with age and reason.</li>
+      <li>Physically inspect; record pass/fail per hold with a reason code.</li>
+      <li>Release to putaway or escalate (scrap/RTV paths feed Step 8 disposition rules).</li>
+    </ul>
+  </div>
+</div>
+
+<div class="step">
+  <div class="head"><span class="t">Step 3 · Directed Putaway</span><span class="tag">putaway.execute / putaway.manage</span></div>
+  <div class="body">
+    <div class="grid2">
+      <div class="mini"><h5>Task source</h5><p>Putaway strategy picks the destination bin by zone capacity, velocity and pick sequence.</p></div>
+      <div class="mini"><h5>Verification</h5><p>Operator scans the <b>destination bin barcode</b>; mismatch is rejected.</p></div>
+      <div class="mini"><h5>Stock effect</h5><p><code>stockBalances.upsertDimension</code> creates the dimensional balance (bin × lot × status) — the moment stock becomes allocatable.</p></div>
+      <div class="mini"><h5>Cloud</h5><p><code>wms_complete_putaway_task</code> — refuses when QC state is not <code>passed</code>/<code>released</code>.</p></div>
+    </div>
+    <h4>Procedure</h4>
+    <ul>
+      <li>Putaway Management → assigned task queue (source GRN → destination bin).</li>
+      <li>Move goods, scan destination bin, confirm qty → dimensional balance upserted in the same transaction.</li>
+      <li>Task closes; Inventory Hub reflects availability immediately (offline-safe).</li>
+    </ul>
+  </div>
+</div>
+
+<!-- ═══════════ 4. DEEP-DIVE B ═══════════ -->
+<h2 class="sec"><span class="n">4</span>Deep-Dive — Allocation, Picking &amp; Packing</h2>
+
+<div class="step">
+  <div class="head"><span class="t">Step 4 · Order Allocation (FEFO)</span><span class="tag">outbound.execute</span></div>
+  <div class="body">
+    <div class="grid2">
+      <div class="mini"><h5>Rule</h5><p>First-Expiry-First-Out across bins/lots: <code>expiry ASC NULLS LAST</code>, then pick sequence.</p></div>
+      <div class="mini"><h5>Atomicity</h5><p>Reservation plan commits through <code>commitAllocationPlan</code>; a shortfall aborts everything (<code>ALLOCATION_CONFLICT</code>).</p></div>
+      <div class="mini"><h5>Concurrency</h5><p>Cloud path uses <code>FOR UPDATE</code> row locks so two waves cannot claim the same units.</p></div>
+      <div class="mini"><h5>Batch aid</h5><p>Wave/Batch Center groups orders into batches with pick-path-optimized sequences (<code>pickPathOptimizer</code>, <code>deepOptimize</code>).</p></div>
+    </div>
+    <h4>Procedure</h4>
+    <ul>
+      <li>Pending orders → allocate individually or as a wave.</li>
+      <li>Reservations pin exact bin/lot/qty per line (visible in Inventory Hub reservations).</li>
+      <li>Short-stock orders remain <code>Pending</code> with a conflict note — never partially reserved.</li>
+    </ul>
+  </div>
+</div>
+
+<div class="step">
+  <div class="head"><span class="t">Step 5–6 · Scan-Verified Pick → Pack</span><span class="tag">outbound.execute / outbound.pack</span></div>
+  <div class="body">
+    <div class="grid2">
+      <div class="mini"><h5>Pick</h5><p>Scan bin → scan SKU/serial → qty confirmed from the reservation, not typed freely.</p></div>
+      <div class="mini"><h5>State</h5><p>Reservation flips <code>reserved → picked</code>; order → <code>Picking</code>.</p></div>
+      <div class="mini"><h5>Pack</h5><p>Carton/box size + weight confirmation → order → <code>Packed</code> (<span class="pill b">staged for shipping</span>).</p></div>
+      <div class="mini"><h5>Marketplace bridge</h5><p>On <code>Packed</code>, channel-mapped orders auto-enqueue the vendor ship op (Ozon ship / Yandex status / WB supply attach).</p></div>
+    </div>
+    <h4>Procedure</h4>
+    <ul>
+      <li>Pick &amp; Pack Station (or Batch Pick Center for waves) → task list ordered by pick path.</li>
+      <li>Every pick is scan-verified against the reserved dimension; wrong bin/lot is a hard stop.</li>
+      <li>Carton selection + weight capture closes pack; the Auditor module tracks weight anomalies.</li>
+      <li>Cloud replay: <code>wms_confirm_pick_task</code> then <code>wms_confirm_order_packed</code>.</li>
+    </ul>
+    <div class="callout"><b>Label stage.</b> PDFSequencer / Templates / wbLabelProcessor handle vendor label sequencing and SKU mapping before dispatch for marketplace orders.</div>
+  </div>
+</div>
+
+<!-- ═══════════ 5. DEEP-DIVE C ═══════════ -->
+<h2 class="sec"><span class="n">5</span>Deep-Dive — Dispatch, Returns &amp; Stock Truth</h2>
+
+<div class="step">
+  <div class="head"><span class="t">Step 7 · Carrier Dispatch</span><span class="tag">outbound.ship / outbound.override</span></div>
+  <div class="body">
+    <div class="grid2">
+      <div class="mini"><h5>Gate</h5><p>Only <code>Packed</code>/<code>ReadyToShip</code>; override needs <code>outbound.override</code> and is audit-flagged.</p></div>
+      <div class="mini"><h5>Effect</h5><p>Units leave the <b>exact picked bins</b> (picked reservations consumed first; remainder strictly FEFO).</p></div>
+      <div class="mini"><h5>Artifacts</h5><p>Shipment + manifest + POD record; order → <code>Shipped</code> with real <code>shippedAt</code> timestamp (drives "shipped today").</p></div>
+      <div class="mini"><h5>Marketplace bridge</h5><p>Tracking number + ship state enqueue vendor pushes (Ozon <code>set-tracking-number</code>; Yandex <code>SHIPPED</code>).</p></div>
+    </div>
+    <h4>Procedure</h4>
+    <ul>
+      <li>Shipping module → manifest build per carrier/dock door.</li>
+      <li>Dispatch confirmation → atomic deduction + ledger movement rows (<code>outbound</code>).</li>
+      <li>POD Tracker follows posting evidence; no in-transit status is invented — the trail comes from this WMS's own dispatch ledger.</li>
+    </ul>
+  </div>
+</div>
+
+<div class="step">
+  <div class="head"><span class="t">Step 8 · Returns (RMA)</span><span class="tag">returns.execute / returns.manage</span></div>
+  <div class="body">
+    <div class="grid2">
+      <div class="mini"><h5>Intake</h5><p>RMA header + lines against the original order; reason capture.</p></div>
+      <div class="mini"><h5>Grading</h5><p>Inspection assigns a disposition: <code>RESTOCK</code> / <code>QUARANTINE</code> / <code>SCRAP</code> / <code>RTV</code>.</p></div>
+      <div class="mini"><h5>Restock</h5><p>Only a graded <code>RESTOCK</code> re-enters sellable stock — through putaway, never blind-binned.</p></div>
+      <div class="mini"><h5>Cloud</h5><p><code>wms_process_return_rma</code> (idempotent, atomic).</p></div>
+    </div>
+  </div>
+</div>
+
+<h3>The stock truth model</h3>
+<table>
+  <tr><th style="width:40mm;">Concept</th><th>Rule</th></tr>
+  <tr><td><b>Dimensional balance</b></td><td>Availability is a row of <code>(bin × lot × status)</code> with on-hand / reserved / quarantine quantities — never a single per-SKU total.</td></tr>
+  <tr><td><b>Append-only ledger</b></td><td>Every movement writes an immutable ledger row; cloud rows are <code>REVOKE</code>d from UPDATE/DELETE (<code>wms_guard_ledger_immutability</code>).</td></tr>
+  <tr><td><b>Single mutation surface</b></td><td>All local changes go through <code>stockBalances.upsertDimension / transferDimension / commitAllocationPlan / consumeReservationUnits</code> so balance, rollup and ledger can never disagree.</td></tr>
+  <tr><td><b>FEFO</b></td><td>Allocation and dispatch consume earliest-expiry lots first; expiry ASC with NULLs last, then pick sequence.</td></tr>
+  <tr><td><b>Cycle counting</b></td><td>ABC-driven counts reconcile counted vs ledger quantities; adjustments are audit-logged movements, not silent edits.</td></tr>
+</table>
+
+<!-- ═══════════ 6. MARKETPLACE PIPELINE ═══════════ -->
+<h2 class="sec"><span class="n">6</span>Marketplace Order Pipeline — Ozon · Wildberries · Yandex Market</h2>
+<p>The Marketplace API Hub (<code>/marketplace</code>, permission <code>integrations.manage</code>) unifies the three RU marketplaces behind one
+credential vault, one gateway and one normalized order shape. Full setup and security controls live in the companion
+<b>Developer &amp; Admin Security Protocol</b> (§5–§8).</p>
+
+<div class="flow">
+  <span class="f">Vendor API</span><span class="a">→</span>
+  <span class="f">Gateway (rate-limit · retry · breaker)</span><span class="a">→</span>
+  <span class="f">Adapter → MarketplaceOrder</span><span class="a">→</span>
+  <span class="f">orderMapper upsert (WMS order)</span><span class="a">→</span>
+  <span class="f">Allocate → Pick → Pack</span><span class="a">→</span>
+  <span class="f">Push queue → vendor ship</span>
+</div>
+
+<table>
+  <tr><th style="width:30mm;">Capability</th><th>Ozon Seller</th><th>Wildberries</th><th>Yandex Market</th></tr>
+  <tr><td><b>Auth</b></td><td><code>Client-Id</code> + <code>Api-Key</code> headers</td><td>Static token (<code>Authorization</code>)</td><td>OAuth 2.0 (Yandex OAuth, PKCE)</td></tr>
+  <tr><td><b>Pull orders</b></td><td><code>POST /v3/posting/fbs/list</code></td><td><code>GET /api/v3/orders</code> (cursor)</td><td><code>GET /v2/campaigns/{id}/orders</code></td></tr>
+  <tr><td><b>Fetch single</b></td><td><code>POST /v3/posting/fbs/get</code></td><td>recent-window scan + match</td><td><code>GET /v2/campaigns/{id}/orders/{id}</code></td></tr>
+  <tr><td><b>Push ship</b></td><td><code>POST /v4/posting/fbs/ship</code></td><td><code>PATCH /api/v3/supplies/{id}/orders</code></td><td><code>PUT …/orders/{id}/status</code></td></tr>
+  <tr><td><b>Push tracking</b></td><td><code>POST /v1/posting/fbs/set-tracking-number</code></td><td>via supply flow</td><td>via status push</td></tr>
+  <tr><td><b>Rate budget</b></td><td>50 req / 10 s</td><td>60 req / 10 s</td><td>30 req / 10 s</td></tr>
+</table>
+
+<h3>Operator procedure (per marketplace)</h3>
+<ul>
+  <li><b>Connect</b> — Marketplace Hub → <i>Add connection</i> → pick vendor → enter name + client id (Ozon) / OAuth client id (Yandex) / scope (campaign or warehouse id) → <i>Create</i>.</li>
+  <li><b>Seal credentials</b> — <i>Set key</i> stores the API key/token in the AES-GCM-256 vault; only a masked fingerprint (<code>••••3456</code>) is ever displayed.</li>
+  <li><b>Verify</b> — <i>Test</i> performs a real, harmless vendor call (warehouse/campaign listing) and records the posture on the connection.</li>
+  <li><b>Pull</b> — <i>Pull orders</i> imports a 7-day window; re-pulls are idempotent (update-not-duplicate; local statuses never downgraded).</li>
+  <li><b>Fulfil</b> — imported orders flow through the Golden Lifecycle exactly like manual orders (WMS ids: <code>OZON-…</code>, <code>WILDBERRIES-…</code>, <code>YANDEX-…</code>, channel column set).</li>
+  <li><b>Push</b> — on <code>Packed</code>/<code>Shipped</code> the vendor ops queue automatically; <i>Push queue</i> drains them with retry + dead-letter tracking.</li>
+  <li><b>Autopull</b> — enable per-connection <code>autoPull</code> + interval; the automation loop drains due connections every cycle.</li>
+</ul>
+
+<div class="callout green"><b>Sync log &amp; DLQ discipline.</b> Every pull/push/fetch writes a sync-log row (status, counts, duration, operator).
+Failed pushes retry with exponential backoff (2ⁿ minutes, cap 60) and dead-letter after 5 attempts — review them in the Hub's
+<i>Gateway &amp; Logs</i> tab before the next dispatch wave.</div>
+
+<!-- ═══════════ 7. MODULE CATALOG ═══════════ -->
+<h2 class="sec"><span class="n">7</span>Module Catalog — Every Screen, Purpose &amp; Permission</h2>
+<table>
+  <tr><th style="width:34mm;">Route</th><th>Module</th><th style="width:62mm;">What it controls</th><th style="width:30mm;">Permission</th></tr>
+  <tr><td><code>/dashboard</code></td><td>Control Tower Dashboard</td><td>Live KPIs, shipped-today, flow health</td><td><code>dashboard.view</code></td></tr>
+  <tr><td><code>/daily</code></td><td>Daily Instant Fulfillment</td><td>One-screen day-of-operations execution</td><td><code>daily.execute</code></td></tr>
+  <tr><td><code>/workflow</code></td><td>Workflow Blueprint</td><td>Process maps &amp; SOP reference</td><td><code>workflow.view</code></td></tr>
+  <tr><td><code>/cloud</code></td><td>Cloud Monitor</td><td>v_wms_kpi_summary, ledger tail, outbox, DLQ, gateway posture</td><td><code>cloud.view</code></td></tr>
+  <tr><td><code>/guardian</code></td><td>Guardian Ops Center</td><td>Anomaly/pressure monitoring</td><td><code>guardian.view</code></td></tr>
+  <tr><td><code>/dock</code></td><td>Dock Scheduling &amp; ASN</td><td>Appointments, dock doors, ASN intake</td><td><code>dock.view</code></td></tr>
+  <tr><td><code>/inbound</code></td><td>Inbound Receiving &amp; GRN</td><td>Step 1 receipts</td><td><code>inbound.execute</code></td></tr>
+  <tr><td><code>/qc</code></td><td>Quality Inspection &amp; Holds</td><td>Step 2 dispositions</td><td><code>qc.inspect</code></td></tr>
+  <tr><td><code>/putaway</code></td><td>Directed Putaway</td><td>Step 3 bin-verified stocking</td><td><code>putaway.execute</code></td></tr>
+  <tr><td><code>/inventory</code></td><td>Inventory Hub &amp; Oracle</td><td>Balances, reservations, adjustments</td><td><code>inventory.view</code></td></tr>
+  <tr><td><code>/serial-tracking</code></td><td>Serial &amp; IMEI Traceability</td><td>Serialized unit history</td><td><code>serial.track</code></td></tr>
+  <tr><td><code>/cycle-count</code></td><td>ABC Cycle Counting</td><td>Counts, variance approval</td><td><code>cycle_count.execute</code></td></tr>
+  <tr><td><code>/replenishment</code></td><td>Min/Max Replenishment</td><td>Forward-pick refill tasks</td><td><code>replenishment.execute</code></td></tr>
+  <tr><td><code>/barcode-generator</code></td><td>Location &amp; SKU Barcodes</td><td>Label generation (bins, SKUs)</td><td><code>tools.use</code></td></tr>
+  <tr><td><code>/barcode-scanner</code></td><td>RF / Camera Scanner</td><td>Generic scan utility</td><td><code>tools.use</code></td></tr>
+  <tr><td><code>/pick-pack</code></td><td>Pick &amp; Pack Station</td><td>Steps 5–6 execution</td><td><code>outbound.execute</code></td></tr>
+  <tr><td><code>/batch-pick</code></td><td>Wave &amp; Batch Pick Center</td><td>Wave building, batch picks, path optimization</td><td><code>outbound.execute</code></td></tr>
+  <tr><td><code>/shipping</code></td><td>Carrier Dispatch &amp; Manifest</td><td>Step 7 dispatch</td><td><code>outbound.ship</code></td></tr>
+  <tr><td><code>/posting</code></td><td>Proof-of-Dispatch Tracker</td><td>POD evidence trail</td><td><code>outbound.ship</code></td></tr>
+  <tr><td><code>/returns</code></td><td>RMA &amp; Returns Disposition</td><td>Step 8 returns</td><td><code>returns.execute</code></td></tr>
+  <tr><td><code>/pdf-sequencer</code></td><td>PDF Label Sequencer</td><td>Vendor label ordering/merge</td><td><code>tools.use</code></td></tr>
+  <tr><td><code>/templates</code></td><td>SKU Mapping Templates</td><td>Raw → standard SKU aliases</td><td><code>tools.use</code></td></tr>
+  <tr><td><code>/bulk-convert</code></td><td>Bulk Data Converter</td><td>Mass data transforms</td><td><code>tools.use</code></td></tr>
+  <tr><td><code>/auditor</code></td><td>Pack &amp; Weight Auditor</td><td>Pack anomaly review</td><td><code>outbound.pack</code></td></tr>
+  <tr><td><code>/sim-manager</code></td><td>SIM / IMEI TAC Registry</td><td>Device identity registry</td><td><code>tools.use</code></td></tr>
+  <tr><td><code>/gsheet</code></td><td>Daily G-Sheet Tracker</td><td>Sheet-based daily entries</td><td><code>tools.use</code></td></tr>
+  <tr><td><code>/ozon-sheets</code></td><td>Ozon Live Sheet Pipeline</td><td>Google-Sheet order ingest (legacy channel)</td><td><code>tools.use</code></td></tr>
+  <tr><td><code>/marketplace</code></td><td><b>Marketplace API Hub</b></td><td>Ozon/WB/Yandex connections, OAuth, pull/push/fetch, gateway posture</td><td><code>integrations.manage</code></td></tr>
+  <tr><td><code>/integrations</code></td><td>ERP / OMS Integration Hub</td><td>Generic endpoints, outbox &amp; device sync</td><td><code>integrations.manage</code></td></tr>
+  <tr><td><code>/labor</code></td><td>Labor &amp; UPH Management</td><td>Staffing, units-per-hour</td><td><code>labor.manage</code></td></tr>
+  <tr><td><code>/analytics</code></td><td>Operational Analytics</td><td>KPIs &amp; trends</td><td><code>reports.view</code></td></tr>
+  <tr><td><code>/memory</code></td><td>Warehouse Rules &amp; Aliases</td><td>Alias/rules store</td><td><code>memory.manage</code></td></tr>
+  <tr><td><code>/users</code></td><td>Users &amp; RBAC</td><td>Accounts, roles, audit</td><td><code>users.manage</code></td></tr>
+  <tr><td><code>/settings</code></td><td>System Settings</td><td>Preferences &amp; posture display</td><td><code>dashboard.view</code></td></tr>
+  <tr><td><code>/login</code></td><td>Sign-in / Bootstrap / Rotate</td><td>First-admin bootstrap, credential rotation</td><td>public (guarded flows)</td></tr>
+</table>
+
+<!-- ═══════════ 8. KPIs ═══════════ -->
+<h2 class="sec"><span class="n">8</span>Measuring Work Progress — KPIs &amp; Dashboards</h2>
+<h3>Where numbers live</h3>
+<table>
+  <tr><th style="width:44mm;">Surface</th><th>What it proves</th></tr>
+  <tr><td><b>Control Tower Dashboard</b></td><td><code>v_wms_kpi_summary</code> (22 columns) for the active warehouse: throughput, shipped-today from real <code>shippedAt</code> timestamps, stock posture.</td></tr>
+  <tr><td><b>Cloud Monitor (<code>/cloud</code>)</b></td><td>Immutable ledger tail, outbox counts with lease/retry/error detail, dead-letter queue, gateway security posture — the operational health page.</td></tr>
+  <tr><td><b>Marketplace Hub → Gateway &amp; Logs</b></td><td>Per-connection sync log (pull/push/fetch), push queue with retry counts, token-bucket level, breaker state, redacted audit tail.</td></tr>
+  <tr><td><b>Analytics (<code>/analytics</code>)</b></td><td>Trend views over movements, UPH and channel mix.</td></tr>
+  <tr><td><b>Prometheus + Grafana</b></td><td>Scrapes the edge gateway <code>?action=metrics</code> (bearer <code>WMS_METRICS_TOKEN</code>) every 30 s: throughput, outbox depth, dead letters.</td></tr>
+</table>
+
+<h3>Progress metrics that matter daily</h3>
+<ul>
+  <li><b>Orders by status</b> — <code>Pending</code> (backlog), <code>Picking</code> (WIP), <code>Packed</code> (staged), <code>Shipped</code> (done today). Growing <code>Pending</code> + shrinking <code>Picking</code> = allocation/pick constraint.</li>
+  <li><b>Outbox depth &amp; oldest lease</b> — healthy = near zero depth, no dead letters; rising depth = connectivity or cloud issue, not floor effort.</li>
+  <li><b>QC hold age</b> — aging holds starve putaway and future availability.</li>
+  <li><b>Allocation conflicts</b> — repeated <code>ALLOCATION_CONFLICT</code> = demand exceeds verified stock; trigger replenishment or PO.</li>
+  <li><b>Marketplace pull freshness</b> — per-connection <i>last sync</i> older than its interval means missed orders; check the sync log first.</li>
+  <li><b>Dead-letter count</b> — any non-zero value is a work item: inspect the recorded vendor error, fix, then re-drive via the push queue.</li>
+</ul>
+
+<h3>Definition of "warehouse healthy" (shift review)</h3>
+<div class="callout green">No dead-lettered events · outbox depth ≈ 0 · no QC holds older than the SOP window · every connection
+<code>connected</code> with fresh last-sync · shipped-today tracking to plan · ledger tail active (movements flowing) · zero
+unexplained stock variances after cycle counts.</div>
+
+<!-- ═══════════ 9. RUNBOOK ═══════════ -->
+<h2 class="sec"><span class="n">9</span>Daily Operations Runbook</h2>
+<table>
+  <tr><th style="width:26mm;">Window</th><th>Rhythm</th></tr>
+  <tr><td><b>Shift open</b></td><td>Sign in (device binds to the station) → Dashboard: review shipped-today plan vs pending → Cloud Monitor: outbox clean, no DLQ → Marketplace Hub: all connections <code>connected</code>, last-sync fresh → run due autopulls.</td></tr>
+  <tr><td><b>Inbound window</b></td><td>Dock: confirm appointments → receive GRNs (Step 1) → QC clears holds (Step 2) → putaway tasks completed same shift (Step 3) — stock only becomes sellable here.</td></tr>
+  <tr><td><b>Wave planning</b></td><td>Batch Pick Center: build wave from pending orders (marketplace + manual) → allocate → generate pick paths → release batches.</td></tr>
+  <tr><td><b>Pick &amp; pack</b></td><td>Scan-verified picks (Step 5) → carton + weight pack (Step 6) → vendor ship ops queue automatically for marketplace channels.</td></tr>
+  <tr><td><b>Dispatch</b></td><td>Shipping: manifests per carrier → dispatch (Step 7) → tracking numbers push to vendors → POD posted.</td></tr>
+  <tr><td><b>Returns window</b></td><td>Process RMAs (Step 8): grade, disposition, restock through putaway only.</td></tr>
+  <tr><td><b>Shift close</b></td><td>Recheck outbox/DLQ → sync logs error-free → cycle-count variances resolved or escalated → audit log spot check (unusual actions) → note KPIs for the daily report.</td></tr>
+</table>
+<div class="callout yellow"><b>Exception drill:</b> connection <span class="pill r">error</span> → read <i>last error</i> on the card →
+<i>Test</i> to re-verify → fix credential or scope → <i>Pull orders</i> manually; the platform stays fully operable offline meanwhile —
+vendor data resumes on next successful pull (idempotent).</div>
+
+<!-- ═══════════ 10. ROLES ═══════════ -->
+<h2 class="sec"><span class="n">10</span>Roles &amp; Responsibilities Matrix</h2>
+<table>
+  <tr><th style="width:24mm;">Role</th><th>Owns</th><th>Key permissions</th><th style="width:40mm;">Must never</th></tr>
+  <tr><td><b>admin</b></td><td>Everything: users, roles, integrations, secrets, vault, audit</td><td><code>*</code></td><td>Share service_role keys into the browser bundle</td></tr>
+  <tr><td><b>supervisor</b></td><td>Floor operations, QC release, waves, integrations, labor, settings</td><td>manage-level across inbound/outbound/QC/dock/integrations</td><td>Override dispatch gates without reason records</td></tr>
+  <tr><td><b>operator</b></td><td>Execute receiving, QC checks, putaway, picks, packs, shipments, returns</td><td>execute-level modules + tools</td><td>Adjust balances outside movements; release own QC holds</td></tr>
+  <tr><td><b>auditor</b></td><td>Read + verify: cycle count approval, audit views, reports</td><td>views + <code>cycle_count.approve</code></td><td>Mutate operational rows</td></tr>
+  <tr><td><b>viewer</b></td><td>Read-only dashboards/reports</td><td>view-only</td><td>Execute any transaction</td></tr>
+</table>
+<p>Route guards enforce this matrix at the router (<code>canAccessRoute</code>) and again at each action; warehouse scoping
+(<code>canAccessWarehouse</code>) additionally pins non-admin users to their assigned sites.</p>
+
+<!-- ═══════════ 11. RESILIENCE ═══════════ -->
+<h2 class="sec"><span class="n">11</span>Offline, Outbox &amp; Resilience Rules</h2>
+<ul>
+  <li><b>Edge-first answers.</b> Availability, order status and scan validation come from local dimensional stock — the floor never waits on the network.</li>
+  <li><b>One transaction per step, one idempotency key.</b> Keys are deterministic (e.g. <code>pack:&lt;warehouse&gt;:&lt;order&gt;</code>), so a replayed sync is deduplicated server-side by <code>wms_command_idempotency</code>.</li>
+  <li><b>Leased outbox.</b> Draining takes a Web Lock + lease; crashed sessions cannot double-send. Retry counters, <code>nextRetryAt</code> backoff and a dead-letter state are built in.</li>
+  <li><b>Cloud pull reconciles.</b> Snapshot pull refreshes cloud-truth into the edge; local in-flight statuses win over stale vendor views.</li>
+  <li><b>Telemetry batching.</b> Operational metrics batch and flush; nothing business-critical rides on telemetry.</li>
+  <li><b>Marketplace gateway mirrors the same rules</b> — timeouts, jittered retries, breaker — so vendor outages degrade gracefully instead of stalling dispatch.</li>
+</ul>
+
+<!-- ═══════════ 12. AUTOMATION ═══════════ -->
+<h2 class="sec"><span class="n">12</span>Automation &amp; Alerting</h2>
+<table>
+  <tr><th style="width:52mm;">Loop</th><th>Checks &amp; actions</th></tr>
+  <tr><td><b>Ozon automation loop</b> (every 5 min)</td><td>Sheet-sync cadence · low-stock vs reorder point · critical pressure scenarios · pending-order volume advisory · <b>marketplace autopull</b> for due connections (success notifications logged).</td></tr>
+  <tr><td><b>Marketplace autopull</b></td><td>Connections flagged <code>autoPull</code> + interval are drained when due; results land in the sync log and notification center.</td></tr>
+  <tr><td><b>Push queue retry</b></td><td>Failed vendor ops back off exponentially (2ⁿ min, cap 60) and dead-letter after 5 attempts with the recorded error preserved.</td></tr>
+  <tr><td><b>Prometheus scraping</b></td><td>Gateway <code>metrics</code> every 30 s → Grafana dashboards for throughput, outbox depth, dead letters.</td></tr>
+</table>
+
+<!-- ═══════════ 13. GLOSSARY ═══════════ -->
+<h2 class="sec"><span class="n">13</span>Glossary</h2>
+<table>
+  <tr><th style="width:36mm;">Term</th><th>Meaning</th></tr>
+  <tr><td>GRN</td><td>Goods Received Note — the receipt document created at Step 1.</td></tr>
+  <tr><td>FEFO</td><td>First-Expiry-First-Out allocation/consumption rule.</td></tr>
+  <tr><td>Outbox</td><td>Durable local queue replaying edge transactions to the cloud with idempotency + retries.</td></tr>
+  <tr><td>DLQ</td><td>Dead-letter queue — events that exhausted retries; preserve-the-error state awaiting operator action.</td></tr>
+  <tr><td>Dimensional balance</td><td>Stock row keyed by bin × lot × status with on-hand/reserved/quarantine quantities.</td></tr>
+  <tr><td>MarketplaceOrder</td><td>Normalized vendor-agnostic order shape produced by adapters before WMS mapping.</td></tr>
+  <tr><td>Credential vault</td><td>AES-GCM-256 sealed store (separate IndexedDB) for marketplace secrets; fingerprints only in the clear.</td></tr>
+  <tr><td>Circuit breaker</td><td>Gateway guard: after repeated failures calls fail fast for a cooldown, then half-open to probe.</td></tr>
+  <tr><td>WMS order id</td><td>Local order identifier — marketplace orders are prefixed (<code>OZON-</code>, <code>WILDBERRIES-</code>, <code>YANDEX-</code>).</td></tr>
+  <tr><td>POD</td><td>Proof-of-dispatch evidence attached to shipments.</td></tr>
+</table>
+
+<!-- ═══════════ SIGN-OFF ═══════════ -->
+<h2 class="sec"><span class="n">A</span>Sign-off Sheet (print &amp; file per shift)</h2>
+<table>
+  <tr><th style="width:60mm;">Checkpoint</th><th style="width:22mm;">OK?</th><th>Notes / exceptions</th></tr>
+  <tr class="sigrow"><td>Outbox depth ≈ 0, no dead letters</td><td></td><td></td></tr>
+  <tr class="sigrow"><td>All marketplace connections connected + fresh sync</td><td></td><td></td></tr>
+  <tr class="sigrow"><td>No QC holds beyond SOP age</td><td></td><td></td></tr>
+  <tr class="sigrow"><td>Putaway tasks completed (no unstocked GRNs)</td><td></td><td></td></tr>
+  <tr class="sigrow"><td>Allocation conflicts reviewed</td><td></td><td></td></tr>
+  <tr class="sigrow"><td>Cycle count variances resolved/escalated</td><td></td><td></td></tr>
+  <tr class="sigrow"><td>Marketplace push queue drained (vendor ships sent)</td><td></td><td></td></tr>
+  <tr class="sigrow"><td>Shipped-today reconciled with manifest count</td><td></td><td></td></tr>
+</table>
+<p style="margin-top:8mm; color:var(--muted);">Supervisor: ______________________ &nbsp;&nbsp; Shift: __________ &nbsp;&nbsp; Date: __________ &nbsp;&nbsp; Warehouse: __________</p>
+
+<script>
+  document.getElementById('gen-date').textContent = new Date().toISOString().slice(0,10);
+</script>
+</body>
+</html>

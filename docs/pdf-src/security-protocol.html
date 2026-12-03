@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>YESI-WMS Developer &amp; Admin Security Protocol</title>
+<style>
+  :root{
+    --ink:#0f172a; --ink2:#334155; --muted:#64748b; --line:#e2e8f0;
+    --accent:#0284c7; --green:#16a34a; --yellow:#ca8a04; --red:#dc2626; --violet:#7c3aed;
+    --bg-soft:#f1f5f9; --bg-card:#f8fafc;
+  }
+  *{ box-sizing:border-box; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  body{ font-family:"Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+        color:var(--ink); font-size:9.5pt; line-height:1.5; margin:0; }
+  .cover{ height:252mm; background:linear-gradient(160deg,#0a0f1e 0%,#100a2e 55%,#1e1b4b 100%);
+          color:#e2e8f0; page-break-after:always; padding:30mm 22mm; display:flex; flex-direction:column; }
+  .cover .brand{ font-size:10pt; letter-spacing:3px; color:#c4b5fd; text-transform:uppercase; }
+  .cover h1{ font-size:31pt; line-height:1.18; margin:14mm 0 4mm; color:#ffffff; font-weight:800; }
+  .cover .sub{ font-size:13pt; color:#a5b4fc; margin-bottom:14mm; max-width:150mm; }
+  .cover .meta{ margin-top:auto; border-top:1px solid #2e1065; padding-top:6mm; font-size:9pt; color:#94a3b8; }
+  .cover .meta b{ color:#e2e8f0; }
+  .cover .badges{ display:flex; gap:4mm; margin-top:8mm; flex-wrap:wrap; }
+  .badge{ border:1px solid #3730a3; background:rgba(124,58,237,.15); color:#c4b5fd;
+          padding:2.5mm 5mm; border-radius:3mm; font-size:8.5pt; }
+  h2.sec{ font-size:15pt; color:var(--ink); border-bottom:2.5px solid var(--violet); padding-bottom:2mm;
+          margin:0 0 5mm; page-break-before:always; page-break-after:avoid; }
+  h2.sec .n{ color:var(--violet); font-weight:800; margin-right:3mm; }
+  h3{ font-size:11pt; margin:6mm 0 2mm; color:var(--ink); page-break-after:avoid; }
+  h4{ font-size:9.5pt; margin:4mm 0 1.5mm; color:var(--violet); text-transform:uppercase; letter-spacing:.5px; page-break-after:avoid; }
+  p{ margin:0 0 2.5mm; color:var(--ink2); }
+  table{ width:100%; border-collapse:collapse; margin:2mm 0 4mm; page-break-inside:auto; }
+  th{ background:#1e1b4b; color:#e2e8f0; text-align:left; padding:2mm 2.6mm; font-size:8.5pt; }
+  td{ border:0.5pt solid var(--line); padding:1.8mm 2.6mm; vertical-align:top; font-size:8.7pt; }
+  tr:nth-child(even) td{ background:var(--bg-soft); }
+  tr{ page-break-inside:avoid; }
+  .k{ color:var(--violet); font-weight:600; }
+  code{ font-family:Consolas, "Courier New", monospace; font-size:8.3pt; background:#f3eefc;
+        border:0.5pt solid #ddd3f5; border-radius:1mm; padding:0.2mm 1.2mm; color:#4c1d95; }
+  .callout{ border-left:3px solid var(--violet); background:var(--bg-card); padding:3mm 4mm;
+            margin:3mm 0; page-break-inside:avoid; font-size:9pt; color:var(--ink2); }
+  .callout.green{ border-color:var(--green); } .callout.yellow{ border-color:var(--yellow); }
+  .callout.red{ border-color:var(--red); }
+  .callout b{ color:var(--ink); }
+  .grid2{ display:grid; grid-template-columns:1fr 1fr; gap:3mm 5mm; margin:2mm 0; }
+  .mini{ border:0.5pt solid var(--line); border-radius:2mm; padding:2.5mm 3mm; background:var(--bg-card); }
+  .mini h5{ margin:0 0 1.5mm; font-size:8.5pt; color:var(--violet); text-transform:uppercase; letter-spacing:.5px; }
+  .mini p{ margin:0; font-size:8.6pt; }
+  ul{ margin:1mm 0 2.5mm 4.5mm; padding:0; color:var(--ink2); }
+  ol{ margin:1mm 0 2.5mm 5mm; padding:0; color:var(--ink2); }
+  li{ margin-bottom:1.1mm; }
+  .pill{ display:inline-block; font-size:7.8pt; font-weight:700; padding:0.6mm 2.2mm; border-radius:2mm; }
+  .pill.g{ background:#dcfce7; color:#166534; } .pill.y{ background:#fef9c3; color:#713f12; }
+  .pill.r{ background:#fee2e2; color:#991b1b; } .pill.b{ background:#dbeafe; color:#1e40af; }
+  .pill.v{ background:#ede9fe; color:#5b21b6; }
+  /* sections after the TOC carry page-break-before:always — no extra break here, or Chromium inserts a blank page */
+  .toc h2{ font-size:16pt; margin:0 0 6mm; }
+  .toc ol{ list-style:none; margin:0; padding:0; columns:2; column-gap:10mm; }
+  .toc li{ border-bottom:0.5pt dotted var(--line); padding:2mm 0; font-size:10pt; color:var(--ink2); }
+  .toc li b{ color:var(--violet); margin-right:2mm; }
+  .lay{ border:0.75pt solid var(--line); border-radius:2mm; margin:0 0 3mm; page-break-inside:avoid; }
+  .lay .head{ background:#1e1b4b; color:#fff; padding:2.5mm 4mm; display:flex; justify-content:space-between; align-items:baseline; }
+  .lay .head .t{ font-size:10.5pt; font-weight:700; }
+  .lay .head .tag{ font-size:8pt; color:#c4b5fd; }
+  .lay .body{ padding:3mm 4mm; }
+  .sigrow td{ border:none; border-bottom:0.5pt solid var(--ink2); height:11mm; }
+  .threat td:first-child{ font-weight:600; }
+</style>
+</head>
+<body>
+
+<!-- ═══════════ COVER ═══════════ -->
+<div class="cover">
+  <div class="brand">YESI-FZCO · Fulfillment Platform</div>
+  <h1>Developer &amp; Admin<br>Security Protocol</h1>
+  <div class="sub">Every security control in YESI-WMS — identity, RBAC, tenancy isolation, cloud RLS &amp; RPC
+    guards, the edge gateway, marketplace credential vault and OAuth 2.0, secrets management,
+    CI/CD gates — with the runbooks to operate them.</div>
+  <div class="badges">
+    <span class="badge">YESI-WMS v3.1 Enterprise</span>
+    <span class="badge">AES-GCM-256 · PBKDF2-SHA256 · bcrypt</span>
+    <span class="badge">OAuth 2.0 + PKCE (RFC 6749/7636)</span>
+    <span class="badge">RLS · SECURITY DEFINER · immutable ledger</span>
+    <span class="badge">CSP · HSTS · gitleaks · secret gate</span>
+  </div>
+  <div class="meta">
+    <b>Audience</b> — developers, platform administrators, DevOps, security reviewers<br>
+    <b>Companion document</b> — YESI-WMS Workflow Catalog (docs/YESI-WMS-Workflow-Catalog.pdf)<br>
+    <b>Source of truth</b> — src/lib/{security,safeStorage,config,marketplace/*}.ts, supabase/migrations/*, supabase/functions/wms-api, ops/nginx.conf, scripts/{security-check.mjs,gitleaks-ci.sh}, .github/workflows/*<br>
+    <b>Generated</b> — <span id="gen-date"></span> · docs:pdf pipeline (scripts/generate_pdfs.mjs)
+  </div>
+</div>
+
+<!-- ═══════════ TOC ═══════════ -->
+<div class="toc">
+  <h2>Contents</h2>
+  <ol>
+    <li><b>1</b> Security Architecture — 8 layers</li>
+    <li><b>2</b> Identity: Hashing, Sessions &amp; Account Lifecycle</li>
+    <li><b>3</b> RBAC, Route Guards &amp; Warehouse Scoping</li>
+    <li><b>4</b> Tenancy Isolation Model</li>
+    <li><b>5</b> Cloud Database Security (RLS · RPC · Ledger)</li>
+    <li><b>6</b> Edge Gateway (<code>wms-api</code>) Hardening</li>
+    <li><b>7</b> Marketplace Credential Vault (AES-GCM-256)</li>
+    <li><b>8</b> Marketplace OAuth 2.0 + PKCE &amp; API Gateway</li>
+    <li><b>9</b> Inbound Webhook Verification</li>
+    <li><b>10</b> Client &amp; Browser Hardening</li>
+    <li><b>11</b> Secrets Management Policy</li>
+    <li><b>12</b> CI/CD Security Gates</li>
+    <li><b>13</b> Transport &amp; Deployment Security</li>
+    <li><b>14</b> Admin Runbooks (rotation, vault, incidents)</li>
+    <li><b>15</b> Threat Model Summary</li>
+    <li><b>16</b> Security Test Matrix &amp; Verification Commands</li>
+    <li><b>17</b> Admin Quick Reference (env · ports · commands)</li>
+    <li><b>A</b> Deployment sign-off checklist</li>
+  </ol>
+</div>
+
+<!-- ═══════════ 1. ARCHITECTURE ═══════════ -->
+<h2 class="sec"><span class="n">1</span>Security Architecture — 8 Layers</h2>
+<p>Defense is layered so that a compromise of one tier does not cascade. Each layer below has its own section
+with implementation pointers and operating procedures.</p>
+
+<div class="lay"><div class="head"><span class="t">L1 · Identity &amp; Credentials</span><span class="tag">§2</span></div>
+  <div class="body">PBKDF2-SHA256 (120k) local verification · bcrypt cloud users · non-extractable AES-GCM-256 session envelope · device binding · lockout · mandatory rotation · zero default credentials.</div></div>
+<div class="lay"><div class="head"><span class="t">L2 · Authorization (RBAC + scoping)</span><span class="tag">§3</span></div>
+  <div class="body">5 roles × 40+ permissions · per-route guards at the router · warehouse allow-lists · UI action gating · server-side re-checks.</div></div>
+<div class="lay"><div class="head"><span class="t">L3 · Tenancy Isolation</span><span class="tag">§4</span></div>
+  <div class="body">Every operational row stamped <code>tenant_code + warehouse_code</code>; compound indexes; warehouse switching cannot cross-post.</div></div>
+<div class="lay"><div class="head"><span class="t">L4 · Cloud Data Security</span><span class="tag">§5</span></div>
+  <div class="body">PostgreSQL RLS on 53 tables · <code>SECURITY DEFINER</code> RPCs with <code>FOR UPDATE</code> locks · append-only ledger <code>REVOKE</code>d from UPDATE/DELETE · command idempotency.</div></div>
+<div class="lay"><div class="head"><span class="t">L5 · Edge Gateway</span><span class="tag">§6</span></div>
+  <div class="body">Origin allowlist · bearer-token metrics · HMAC-signed webhook ingest · typed error envelopes · health posture disclosure.</div></div>
+<div class="lay"><div class="head"><span class="t">L6 · Marketplace Security</span><span class="tag">§7–§9</span></div>
+  <div class="body">AES-GCM-256 credential vault (separate IndexedDB, non-extractable key) · OAuth 2.0 + PKCE + CSRF state · SSRF/HTTPS guards · rate limits · circuit breaker · secret redaction · webhook HMAC + replay guard.</div></div>
+<div class="lay"><div class="head"><span class="t">L7 · Client Hardening</span><span class="tag">§10</span></div>
+  <div class="body">CSP/XFO/nosniff/HSTS/Referrer-Policy/Permissions-Policy at nginx · sandboxed-iframe-safe storage wrappers · hardened upload boundary (prototype-pollution key stripping, size/type caps).</div></div>
+<div class="lay"><div class="head"><span class="t">L8 · Supply Chain &amp; CI</span><span class="tag">§11–§12</span></div>
+  <div class="body">No hardcoded secrets (build-blocking gate) · gitleaks in CI · service_role detection in runtime config · pinned dependencies · documented accepted risks.</div></div>
+
+<!-- ═══════════ 2. IDENTITY ═══════════ -->
+<h2 class="sec"><span class="n">2</span>Identity: Hashing, Sessions &amp; Account Lifecycle</h2>
+
+<h3>2.1 Password hashing &amp; verification</h3>
+<table>
+  <tr><th style="width:40mm;">Control</th><th>Implementation</th></tr>
+  <tr><td><b>Local password hashing</b></td><td><code>hashPasswordLocal()</code> — PBKDF2-SHA256, <b>120,000 iterations</b>, 16-byte random salt, format <code>pbkdf2_sha256$&lt;iter&gt;$&lt;salt&gt;$&lt;digest&gt;</code> (src/lib/security.ts).</td></tr>
+  <tr><td><b>Constant-time verify</b></td><td><code>verifyPasswordLocal()</code> — XOR-diff comparison, rejects unhashed/plaintext stored secrets outright; minimum 10,000 iterations enforced on stored records.</td></tr>
+  <tr><td><b>Cloud user hashing</b></td><td>Server-side bcrypt via <code>pgcrypto</code> in <code>core</code> users; clients never see hashes.</td></tr>
+  <tr><td><b>Secure-context requirement</b></td><td><code>assertSecureCrypto()</code> fails loudly when Web Crypto is missing (plain-HTTP origin) instead of silently weakening — boot banner names the fix.</td></tr>
+</table>
+
+<h3>2.2 Session envelope (zero plaintext session data)</h3>
+<ul>
+  <li>AES-<b>GCM-256</b> key generated as a <b>non-extractable</b> <code>CryptoKey</code> (raw key bytes cannot be exported even by page JS) and persisted in a dedicated IndexedDB keystore <code>yesi_wms_keystore_v1</code>.</li>
+  <li>Sessions serialized to <code>aes256gcm.&lt;iv-b64&gt;.&lt;ciphertext-b64&gt;</code> and held in <code>sessionStorage</code> ciphertext only — <b>nothing sensitive in localStorage</b>; memory fallback keeps sandboxed-iframe kiosks working (src/lib/safeStorage.ts).</li>
+  <li>Cloud sessions: <code>wms_authenticate_user_v2</code> issues an <b>8-hour hashed session token</b>, binds the session to the device, writes <code>LOGIN_SUCCESS</code> audit, and reports <code>must_change_password</code>.</li>
+</ul>
+
+<h3>2.3 Account lifecycle (no default credentials, ever)</h3>
+<table>
+  <tr><th style="width:34mm;">Stage</th><th>Protocol</th></tr>
+  <tr><td><b>Bootstrap</b></td><td>If the tenant has no active users, the login screen switches to <b>Bootstrap first admin</b>: cloud <code>wms_get_bootstrap_status</code> → <code>wms_bootstrap_first_admin</code>; offline <code>requiresBootstrap()</code> → <code>bootstrapInitialAdmin()</code>.</td></tr>
+  <tr><td><b>Password strength</b></td><td>Validated in the browser <b>and</b> server-side (<code>wms_validate_password_strength</code>): ≥10 chars, ≥3 of 4 character classes, ≠ username, common-password list rejected.</td></tr>
+  <tr><td><b>Mandatory rotation</b></td><td>Operators created later (or migrated) are flagged <code>must_change_password</code> and routed into <b>Rotate credential</b> mode at sign-in — floor access is blocked until rotation completes (<code>wms_rotate_operator_password</code>).</td></tr>
+  <tr><td><b>Brute-force lockout</b></td><td>Failed attempts increment a counter with lockout enforcement (server-enforced in <code>wms_authenticate_user_v2</code>; observed live in the UI as locked retry windows).</td></tr>
+  <tr><td><b>Demo seed isolation</b></td><td><code>VITE_WMS_ENABLE_DEMO_SEED=true</code> only seeds in dev and always flags demo accounts <code>mustChangePassword:true</code>; production builds never seed unless the flag is explicitly set — posture shown on the boot banner.</td></tr>
+</table>
+<div class="callout red"><b>Admin rule:</b> never "temporarily" weaken password rules or share a bootstrap session. Bootstrap is a one-time,
+audited event; treat its audit row as the birth certificate of the tenant.</div>
+
+<!-- ═══════════ 3. RBAC ═══════════ -->
+<h2 class="sec"><span class="n">3</span>RBAC, Route Guards &amp; Warehouse Scoping</h2>
+<h3>3.1 Role × permission model (src/lib/security.ts)</h3>
+<table>
+  <tr><th style="width:22mm;">Role</th><th style="width:46mm;">Matrix</th><th>Representative capabilities</th></tr>
+  <tr><td><b>admin</b></td><td><code>*</code> (all permissions)</td><td>Users &amp; RBAC, vault, integrations, settings, audit</td></tr>
+  <tr><td><b>supervisor</b></td><td>~35 permissions</td><td>QC release, dispatch override, dock/inbound/outbound manage, <b>integrations.manage (Marketplace Hub)</b>, labor, settings</td></tr>
+  <tr><td><b>operator</b></td><td>~17 permissions</td><td>GRN, QC inspect, putaway, pick/pack/ship, returns, tools</td></tr>
+  <tr><td><b>auditor</b></td><td>~11 permissions</td><td>Read-only views + <code>cycle_count.approve</code>, audit/reports</td></tr>
+  <tr><td><b>viewer</b></td><td>~4 permissions</td><td>Dashboards &amp; reports only</td></tr>
+</table>
+
+<h3>3.2 Enforcement points (three independent layers)</h3>
+<ol>
+  <li><b>Router guard</b> — <code>ROUTE_PERMISSIONS</code> maps every route to a permission; <code>canAccessRoute()</code> is checked by <code>GuardedPage</code>/<code>ProtectedRoute</code> before render.</li>
+  <li><b>Action guard</b> — transactional modules re-check with <code>hasPermission()</code> before mutating (e.g. QC release requires <code>qc.release</code>; dispatch override requires <code>outbound.override</code>).</li>
+  <li><b>Server guard</b> — <code>SECURITY DEFINER</code> RPCs enforce role rules authoritatively (e.g. <code>wms_release_qc_hold</code> supervisor/admin-only) so a tampered client still cannot cross the line.</li>
+</ol>
+
+<h3>3.3 Warehouse scoping</h3>
+<ul>
+  <li><code>canAccessWarehouse(role, allowedWarehouses, warehouseCode)</code> — admins pass; every other role must have the site in their allow-list (case-normalized).</li>
+  <li>The active warehouse is part of the session envelope; switching sites re-scopes every read and write — the "one warehouse at a time" invariant.</li>
+  <li>Marketplace connections are stamped with the creating tenant/warehouse; pulls inherit that scope so vendor orders land in the right site.</li>
+</ul>
+
+<!-- ═══════════ 4. TENANCY ═══════════ -->
+<h2 class="sec"><span class="n">4</span>Tenancy Isolation Model</h2>
+<table>
+  <tr><th style="width:44mm;">Control</th><th>Mechanism</th></tr>
+  <tr><td><b>Row stamping</b></td><td>Every operational row (balances, orders, movements, reservations, outbox events, marketplace rows) carries <code>tenantCode</code> + <code>warehouseCode</code>, normalized via <code>SAFE_CODE_REGEX</code> from validated runtime config (src/lib/config.ts).</td></tr>
+  <tr><td><b>Compound indexes</b></td><td>Dexie v10/v11 compound indexes (<code>[tenantCode+warehouseCode+…]</code>) make cross-tenant reads structurally awkward and slow paths impossible.</td></tr>
+  <tr><td><b>Cloud RLS</b></td><td>Postgres RLS policies on all 53 tables key off the same two columns (migration 004/007 series: strict tenant+warehouse enforcement on core RPCs).</td></tr>
+  <tr><td><b>Malformed-value policy</b></td><td>Bad tenant/warehouse env values are <b>normalized and surfaced on the login screen</b>, never silently ignored.</td></tr>
+  <tr><td><b>Service-role hygiene</b></td><td><code>isLikelyServiceRoleKey()</code> inspects JWT role claims and refuses to initialize the cloud client if a secret/service_role key is found in browser env (<code>CRITICAL SECURITY VIOLATION</code>).</td></tr>
+</table>
+
+<!-- ═══════════ 5. CLOUD DB ═══════════ -->
+<h2 class="sec"><span class="n">5</span>Cloud Database Security — RLS · RPC Guards · Immutable Ledger</h2>
+<h3>5.1 Row-Level Security</h3>
+<ul>
+  <li>RLS enabled across the 53-table schema (migrations 001–008); policies are tenant+warehouse scoped and the anon key can only reach data through RPCs/views the policies allow.</li>
+  <li>Reporting exposure is minimal by design: <code>v_wms_kpi_summary</code> (aggregates) and <code>v_wms_users_safe</code> (no credential fields).</li>
+</ul>
+
+<h3>5.2 Transactional RPC hardening</h3>
+<table>
+  <tr><th style="width:52mm;">RPC</th><th>Guards</th></tr>
+  <tr><td><code>wms_authenticate_user_v2</code></td><td>bcrypt verify scoped to tenant <b>and</b> warehouse · device binding · lockout · hashed 8 h token · audit on success</td></tr>
+  <tr><td><code>wms_bootstrap_first_admin</code> / <code>wms_rotate_operator_password</code></td><td>Only runnable when bootstrap state says so / with previous credential; <code>wms_validate_password_strength</code> enforced server-side</td></tr>
+  <tr><td><code>wms_receive_inbound_grn</code> (14 args)</td><td>Atomic GRN + lot + QC hold <b>or</b> putaway task; never increments allocatable stock</td></tr>
+  <tr><td><code>wms_complete_putaway_task</code></td><td>Refuses unless QC <code>passed</code>/<code>released</code> (<code>QC_CHECKPOINT_BLOCKED</code>)</td></tr>
+  <tr><td><code>wms_allocate_order_fefo</code></td><td><code>FOR UPDATE</code> row locks; FEFO ordering; shortfall raises <code>ALLOCATION_CONFLICT</code> and reserves nothing</td></tr>
+  <tr><td><code>wms_confirm_pick_task</code> / <code>wms_confirm_order_packed</code> / <code>wms_dispatch_order</code></td><td>Scan-verified state machine gates; dispatch is atomic deduction + shipment/manifest + outbox emission</td></tr>
+  <tr><td><code>wms_release_qc_hold</code> / <code>wms_process_return_rma</code></td><td>Role-restricted (supervisor/admin) · idempotent dispositions</td></tr>
+  <tr><td><code>wms_execute_command</code></td><td>Single server-authoritative entry point; routed through <code>wms_command_idempotency</code> — replays deduplicate instead of double-posting</td></tr>
+  <tr><td><code>wms_guard_ledger_immutability</code></td><td>Ledger rows <b>REVOKE</b>d from UPDATE/DELETE — the movement history is append-only at the engine level</td></tr>
+</table>
+
+<h3>5.3 Reliability RPCs (also security-relevant)</h3>
+<p><code>wms_claim_outbox_batch</code> (leases), <code>wms_complete_outbox_event</code>, <code>wms_get_outbox_metrics</code>,
+<code>wms_record_telemetry</code> / <code>wms_purge_telemetry</code>, <code>wms_purge_expired_idempotency</code>,
+<code>wms_ingest_webhook</code>. Leases + idempotency bound the blast radius of a compromised or buggy client to
+"one replayed command", never "double inventory".</p>
+
+<!-- ═══════════ 6. EDGE GATEWAY ═══════════ -->
+<h2 class="sec"><span class="n">6</span>Edge Gateway Hardening (<code>supabase/functions/wms-api</code>)</h2>
+<table>
+  <tr><th style="width:34mm;">Surface</th><th>Control</th></tr>
+  <tr><td><b>CORS / origin</b></td><td>Origin allowlist from <code>WMS_ALLOWED_ORIGINS</code>; <b>unset ⇒ all browser origins rejected</b> (server-to-server still allowed). Fail-closed by default.</td></tr>
+  <tr><td><b>Metrics</b></td><td><code>GET ?action=metrics</code> requires bearer <code>WMS_METRICS_TOKEN</code> (scraped by Prometheus with the same secret).</td></tr>
+  <tr><td><b>Webhook ingest</b></td><td><code>POST ?action=webhook_order</code> verifies HMAC-SHA256 (<code>WMS_WEBHOOK_SECRET</code>, headers <code>x-yesi-signature</code> / <code>x-webhook-secret</code>).</td></tr>
+  <tr><td><b>Error hygiene</b></td><td>Bad payloads return machine-readable <code>INVALID_JSON_PAYLOAD</code> 400 — never a stack trace.</td></tr>
+  <tr><td><b>Posture disclosure</b></td><td><code>health</code> reports which gateway secrets are actually configured so the UI can display real posture (Cloud Monitor).</td></tr>
+  <tr><td><b>Actions</b></td><td><code>GET</code>: health · metrics · bootstrap_status — <code>POST</code>: bootstrap_admin · rotate_password · command · telemetry · outbox_metrics · flush_outbox · webhook_order</td></tr>
+  <tr><td><b>Secrets location</b></td><td>Gateway secrets live in <b>Supabase Edge Function secrets</b> (<code>supabase secrets set …</code>) — never in .env, never in the bundle.</td></tr>
+</table>
+
+<!-- ═══════════ 7. VAULT ═══════════ -->
+<h2 class="sec"><span class="n">7</span>Marketplace Credential Vault — AES-GCM-256 at Rest</h2>
+<p>Vendor secrets (Ozon Api-Key, WB token, Yandex OAuth tokens/client secrets) are the highest-value targets in the
+integration layer. The vault (src/lib/marketplace/vault.ts) is built so plaintext credentials exist <b>only in memory,
+for the duration of a single API call</b>.</p>
+
+<div class="grid2">
+  <div class="mini"><h5>Key material</h5><p>One <b>non-extractable</b> AES-GCM-256 <code>CryptoKey</code> in dedicated IndexedDB <code>yesi_wms_mkt_vault_v1</code>. Raw bytes cannot be exported, even by XSS running on the page.</p></div>
+  <div class="mini"><h5>Record sealing</h5><p>Each write produces a fresh 12-byte IV + GCM ciphertext (<code>v1.aesgcm256.…</code> envelope). No reused nonces; tampering fails the auth tag.</p></div>
+  <div class="mini"><h5>Storage separation</h5><p>The operational Dexie DB stores <b>only</b> the envelope + fingerprints. Exporting/leaking the operational DB yields zero credentials.</p></div>
+  <div class="mini"><h5>Fingerprints</h5><p>Persisted display data is <code>••••&lt;last4&gt;</code> + truncated SHA-256 + length — enough to identify a key, useless to recover it.</p></div>
+  <div class="mini"><h5>Redaction</h5><p><code>redactSecrets()</code> scrubs every enrolled secret from gateway errors, audit rows and logs before persistence.</p></div>
+  <div class="mini"><h5>Degraded mode</h5><p>If IndexedDB is blocked (sandboxed iframe), a memory-only key keeps the session working; the UI shows <code>vault: session-only</code> so admins know secrets won't survive reload.</p></div>
+</div>
+
+<h3>7.1 Admin runbook — vault operations</h3>
+<table>
+  <tr><th style="width:44mm;">Operation</th><th>Procedure</th></tr>
+  <tr><td><b>Rotate a vendor key</b></td><td>Marketplace Hub → connection → <i>Set key</i> (Ozon/WB) or re-run OAuth authorize (Yandex). New envelope replaces the old; fingerprints update; audit row <code>MARKETPLACE_SECRETS_SEALED</code> written.</td></tr>
+  <tr><td><b>Revoke a connection</b></td><td><i>Remove</i> on the card — clears the envelope first (<code>MARKETPLACE_SECRETS_CLEARED</code>), then deletes metadata. Verify vendor-side revocation too (cabinet → API keys).</td></tr>
+  <tr><td><b>Destroy the vault</b></td><td>DevTools → IndexedDB → delete <code>yesi_wms_mkt_vault_v1</code> (or <code>destroyVault()</code> in console). All stored secrets become permanently unreadable; re-enter credentials after.</td></tr>
+  <tr><td><b>Audit exposure</b></td><td>Users &amp; RBAC → audit filter <code>MARKETPLACE_*</code> shows seal/clear/test/pull/push events with operators and timestamps.</td></tr>
+</table>
+<div class="callout red"><b>Never-do:</b> paste vendor keys into .env, chat, tickets or the browser bundle. The only sanctioned entry point is the Hub's sealed prompt. The CI secret gate + runtime service-role detector are backstops, not substitutes.</div>
+
+<!-- ═══════════ 8. OAUTH ═══════════ -->
+<h2 class="sec"><span class="n">8</span>Marketplace OAuth 2.0 + PKCE &amp; API Gateway Controls</h2>
+<h3>8.1 Yandex OAuth implementation (src/lib/marketplace/oauth.ts)</h3>
+<table>
+  <tr><th style="width:44mm;">Control</th><th>Implementation</th></tr>
+  <tr><td><b>PKCE (RFC 7636)</b></td><td>32-byte <code>code_verifier</code> (43-char base64url) per flow; <code>code_challenge_method=S256</code>. Intercepted codes are unusable without the vault-held verifier.</td></tr>
+  <tr><td><b>CSRF state</b></td><td>24-byte random <code>state</code>, validated on callback, single-use, 10-minute TTL; mismatch clears the flow (<i>"possible CSRF; callback rejected"</i>).</td></tr>
+  <tr><td><b>Redirect validation</b></td><td><code>validateRedirectUri()</code> — HTTPS-only (http allowed solely for loopback dev), must match the current origin; open-redirect exfiltration of codes is refused.</td></tr>
+  <tr><td><b>Token storage</b></td><td><code>access_token</code> / <code>refresh_token</code> sealed straight into the vault; plaintext never returned to callers; token POST body contains the secret and is never logged (errors pass through <code>redactSecrets</code>).</td></tr>
+  <tr><td><b>Expiry skew</b></td><td>Refresh fires 60 s before expiry (<code>TOKEN_EXPIRY_SKEW_MS</code>) so no request leaves with a stale token; <code>ensureFreshSecrets()</code> refreshes transparently in the sync engine.</td></tr>
+  <tr><td><b>Static-key vendors</b></td><td>Ozon (<code>Client-Id</code> + <code>Api-Key</code>) and WB (raw token in <code>Authorization</code>) skip OAuth but live under identical vault controls.</td></tr>
+</table>
+
+<h3>8.2 Outbound gateway controls (src/lib/marketplace/httpClient.ts)</h3>
+<table>
+  <tr><th style="width:40mm;">Control</th><th>Behavior</th></tr>
+  <tr><td><b>HTTPS + SSRF guard</b></td><td><code>assertHttpsUrl()</code> — plain http refused; localhost/.local/10.x/192.168.x/172.16–31.x/0.0.0.0 rejected (<code>MARKETPLACE_SSRF_BLOCKED</code>).</td></tr>
+  <tr><td><b>Hard timeout</b></td><td>20 s default via <code>AbortController</code> — no hung sockets holding operator sessions.</td></tr>
+  <tr><td><b>Retry policy</b></td><td>Exponential backoff + full jitter on 429/5xx/network only; honors <code>Retry-After</code> (≤120 s). <b>4xx auth errors never retry</b> — prevents key lockouts.</td></tr>
+  <tr><td><b>Rate limiting</b></td><td>Per-marketplace token bucket before every attempt: Ozon 50/10 s · WB 60/10 s · Yandex 30/10 s (documented defaults, configurable).</td></tr>
+  <tr><td><b>Circuit breaker</b></td><td>5 consecutive failures → open 30 s → half-open probe. Vendor outages fail fast locally instead of burning quota or stalling the floor.</td></tr>
+  <tr><td><b>Audit trail</b></td><td>Every attempt recorded (method, path, status class, latency, attempt #) with secrets redacted; visible in Hub → Gateway &amp; Logs.</td></tr>
+  <tr><td><b>Push idempotency</b></td><td>Outbound ops keyed <code>&lt;connection&gt;:&lt;op&gt;:&lt;vendorOrder&gt;</code>; retries back off 2ⁿ min (cap 60); dead-letter after 5 attempts with the error preserved.</td></tr>
+</table>
+
+<!-- ═══════════ 9. WEBHOOKS ═══════════ -->
+<h2 class="sec"><span class="n">9</span>Inbound Webhook Verification (src/lib/marketplace/webhook.ts)</h2>
+<ol>
+  <li><b>Signature</b> — HMAC-SHA256 over <code>&lt;timestamp&gt;.&lt;rawBody&gt;</code> presented as <code>x-yesi-signature: sha256=&lt;hex&gt;</code>; compared with a <b>constant-time</b> comparator (no timing oracle).</li>
+  <li><b>Freshness</b> — <code>x-yesi-timestamp</code> within ±300 s; stale = replay attempt, rejected (<code>stale_timestamp</code>).</li>
+  <li><b>Replay dedupe</b> — event ids recorded in <code>webhookEvents</code> for 24 h; duplicates rejected after the signature passes.</li>
+  <li><b>Secret strength</b> — verification refuses secrets shorter than 16 chars (<code>bad_secret</code>).</li>
+  <li><b>Where it runs</b> — the Supabase edge gateway (<code>WMS_WEBHOOK_SECRET</code>) for platform webhooks; the same module is available in-app for direct integrations.</li>
+</ol>
+<div class="callout yellow"><b>Rotation rule:</b> rotating <code>WMS_WEBHOOK_SECRET</code> must be coordinated with the sender — update the sender first, then the gateway secret, to avoid a rejection window.</div>
+
+<!-- ═══════════ 10. CLIENT HARDENING ═══════════ -->
+<h2 class="sec"><span class="n">10</span>Client &amp; Browser Hardening</h2>
+<h3>10.1 HTTP response headers (ops/nginx.conf)</h3>
+<table>
+  <tr><th style="width:52mm;">Header</th><th>Value / rationale</th></tr>
+  <tr><td><code>Content-Security-Policy</code></td><td><code>default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'</code> — blocks third-party script injection and exfiltration channels.</td></tr>
+  <tr><td><code>X-Frame-Options</code></td><td><code>SAMEORIGIN</code> — clickjacking defense.</td></tr>
+  <tr><td><code>X-Content-Type-Options</code></td><td><code>nosniff</code>.</td></tr>
+  <tr><td><code>Referrer-Policy</code></td><td><code>strict-origin-when-cross-origin</code>.</td></tr>
+  <tr><td><code>Permissions-Policy</code></td><td><code>camera=(self), microphone=(), geolocation=(), payment=()</code> — camera only for the scanner, everything else denied.</td></tr>
+  <tr><td><code>Strict-Transport-Security</code></td><td><code>max-age=15768000; includeSubDomains</code> — inert on the container's plain-HTTP listener, effective once TLS terminates in front; <code>preload</code> intentionally off.</td></tr>
+</table>
+<p><b>Header inheritance note (maintainer):</b> nginx <code>add_header</code> inheritance is per-level — locations that declare
+their own headers repeat the full security set on purpose (<code>/sw.js</code>, <code>/healthz</code>). Keep all three blocks in sync.</p>
+
+<h3>10.2 Runtime storage &amp; ingestion boundaries</h3>
+<ul>
+  <li><b>safeStorage (src/lib/safeStorage.ts)</b> — non-throwing localStorage/sessionStorage wrappers with in-memory fallback; auth envelopes and preferences never crash the render tree in sandboxed iframes or quota-exhausted kiosks.</li>
+  <li><b>Spreadsheet boundary (src/lib/spreadsheet.ts)</b> — every untrusted upload passes size caps, type allowlists, prototype-pollution key stripping (<code>__proto__</code>/<code>constructor</code>/<code>prototype</code>) and primitive coercion before reaching business logic (13 dedicated boundary tests). This contains the documented <code>xlsx@0.18.5</code> advisories (CVE-2023-30533, CVE-2024-22363) — see §12 accepted risk.</li>
+  <li><b>PWA scope</b> — service worker caches app shell only; runtime caching rules never store API responses with credentials.</li>
+</ul>
+
+<!-- ═══════════ 11. SECRETS POLICY ═══════════ -->
+<h2 class="sec"><span class="n">11</span>Secrets Management Policy</h2>
+<table>
+  <tr><th style="width:52mm;">Secret class</th><th>Where it may live</th><th style="width:44mm;">Where it must never live</th></tr>
+  <tr><td>Supabase <code>anon</code> key</td><td><code>VITE_SUPABASE_ANON_KEY</code> (publishable by design)</td><td>—</td></tr>
+  <tr><td>Supabase <code>service_role</code></td><td>Edge Function secrets only (<code>supabase secrets set</code>)</td><td><code>.env</code>, <code>VITE_*</code>, bundle, repo</td></tr>
+  <tr><td>Gateway config (<code>WMS_ALLOWED_ORIGINS</code>, <code>WMS_METRICS_TOKEN</code>, <code>WMS_WEBHOOK_SECRET</code>)</td><td>Edge Function secrets</td><td><code>.env</code>, client code</td></tr>
+  <tr><td>Marketplace vendor keys / OAuth tokens</td><td>Browser credential vault (AES-GCM-256 sealed)</td><td><code>.env</code>, Dexie plaintext, logs, tickets, chat</td></tr>
+  <tr><td>Cloud DB connection strings</td><td>Supabase project settings / server env</td><td>client code</td></tr>
+</table>
+<ul>
+  <li><b>Runtime validator (src/lib/config.ts)</b> — refuses cloud init when the anon key is too short, non-HTTPS URL, or has service_role JWT claims / <code>sb_secret_</code> prefix; boots into Offline-Edge mode instead of connecting with bad config.</li>
+  <li><b>Security gate (scripts/security-check.mjs)</b> — scans all tracked files before every build; any embedded secret <b>blocks the build</b> (part of <code>npm run build</code> itself).</li>
+  <li><b>gitleaks (scripts/gitleaks-ci.sh + .gitleaksignore)</b> — history-aware secret scanning in CI.</li>
+  <li><b>.env.example</b> — documents every variable with zero real values; the marketplace section explicitly states credentials are entered only via the Hub UI.</li>
+</ul>
+
+<!-- ═══════════ 12. CI/CD ═══════════ -->
+<h2 class="sec"><span class="n">12</span>CI/CD Security Gates (.github/workflows)</h2>
+<table>
+  <tr><th style="width:38mm;">Gate</th><th>What runs</th><th style="width:30mm;">Failure policy</th></tr>
+  <tr><td><b>ci-cd.yml</b></td><td>install → <code>check:security</code> (secret gate) → <code>tsc -b</code> → vitest suites → eslint → build</td><td>any failure blocks merge</td></tr>
+  <tr><td><b>gitleaks-ci.sh</b></td><td>secret scan over history + working tree</td><td>finding blocks the pipeline</td></tr>
+  <tr><td><b>release-dist.yml</b></td><td>tagged release artifacts built with the same gates (no ad-hoc builds)</td><td>gate failure stops release</td></tr>
+  <tr><td><b>e2e smoke</b></td><td>Playwright <code>e2e/smoke.spec.ts</code> against the built app (CI installs Chromium)</td><td>failure blocks merge</td></tr>
+</table>
+
+<h3>Accepted dependency risk (documented, contained)</h3>
+<div class="callout yellow"><b><code>xlsx 0.18.5</code></b> — last npm release; carries CVE-2023-30533 (prototype pollution) and
+CVE-2024-22363 (ReDoS). Patched builds exist only on <code>cdn.sheetjs.com</code>, outside this project's allowed registries.
+Containment: all parsing funnels through the hardened <code>spreadsheet.ts</code> boundary (size/type caps, pollution-key stripping).
+Upgrade tracked in docs/ARCHITECTURE-AND-OPERATIONS.md → <i>Accepted dependency risk</i>.</div>
+
+<!-- ═══════════ 13. TRANSPORT ═══════════ -->
+<h2 class="sec"><span class="n">13</span>Transport &amp; Deployment Security</h2>
+<h3>13.1 Deployment topology (docker-compose)</h3>
+<table>
+  <tr><th style="width:44mm;">Service</th><th>Endpoint</th><th>Security posture</th></tr>
+  <tr><td>wms-web (Nginx 1.27)</td><td><code>:8080</code> · <code>/healthz</code></td><td>Full header set (§10.1); SPA + PWA; HSTS effective behind TLS terminator</td></tr>
+  <tr><td>Supabase Edge API</td><td><code>/functions/v1/wms-api</code></td><td>Origin allowlist, bearer metrics, HMAC webhooks (§6)</td></tr>
+  <tr><td>Prometheus</td><td><code>:9090</code></td><td>Scrapes metrics with <code>WMS_METRICS_TOKEN</code> bearer</td></tr>
+  <tr><td>Grafana</td><td><code>:3001</code></td><td>Dashboard-only viewer; change default admin credentials on first run</td></tr>
+  <tr><td>redis-edge-cache</td><td><code>:6379</code></td><td>Internal cache; keep off the public interface in production</td></tr>
+</table>
+
+<h3>13.2 Production checklist (execute in order)</h3>
+<ol>
+  <li>TLS terminates in front of Nginx (HSTS becomes active); disable the plain-HTTP listener or restrict it to the proxy network.</li>
+  <li><code>supabase secrets set WMS_ALLOWED_ORIGINS="https://&lt;your-domain&gt;"</code> — set explicit origins; unset means all browser origins are rejected.</li>
+  <li><code>supabase secrets set WMS_METRICS_TOKEN="$(openssl rand -hex 32)"</code> and mirror it in prometheus.yml scrape config.</li>
+  <li><code>supabase secrets set WMS_WEBHOOK_SECRET="$(openssl rand -hex 32)"</code>; share with the webhook sender over a secure channel.</li>
+  <li>Build with <code>npm run build</code> (secret gate + tsc + vitest already enforced upstream in CI).</li>
+  <li><code>docker compose up -d --build</code>; verify <code>/healthz</code> reports the expected security posture.</li>
+  <li>Run migrations 001–008 on the Supabase project; confirm RLS policies active and ledger <code>REVOKE</code>s in place.</li>
+  <li>Bootstrap the first admin through the login screen (audited); rotate any demo credentials immediately if a dev database was cloned.</li>
+  <li>Confirm <code>VITE_WMS_ENABLE_DEMO_SEED</code> is empty/false in the deployed bundle.</li>
+  <li>Connect marketplaces via the Hub; verify vault shows <code>persistent</code> and each connection passes <i>Test</i>.</li>
+</ol>
+
+<!-- ═══════════ 14. RUNBOOKS ═══════════ -->
+<h2 class="sec"><span class="n">14</span>Admin Runbooks</h2>
+
+<h3>14.1 Credential rotation (planned)</h3>
+<table>
+  <tr><th style="width:34mm;">Target</th><th>Steps</th></tr>
+  <tr><td>User password</td><td>Users &amp; RBAC → select user → rotate → user is flagged <code>must_change_password</code> and sets a new one at next sign-in (audit: <code>PASSWORD_ROTATED</code>).</td></tr>
+  <tr><td>Ozon / WB vendor key</td><td>Vendor cabinet: revoke old → issue new → Hub → <i>Set key</i> → <i>Test</i> → confirm <code>connected</code>. Old envelope overwritten; fingerprints refresh.</td></tr>
+  <tr><td>Yandex OAuth</td><td>Hub → OAuth tab → <i>Authorize</i> re-run (PKCE + state). Refresh token replaced on consent; old access token expires within its TTL.</td></tr>
+  <tr><td>Gateway secrets</td><td><code>supabase secrets set …</code> → redeploy function → update Prometheus/webhook sender → verify <code>health</code> posture + one signed webhook.</td></tr>
+</table>
+
+<h3>14.2 Incident response (suspected compromise)</h3>
+<ol>
+  <li><b>Contain</b> — Users &amp; RBAC: disable affected accounts; hub: remove affected marketplace connections (clears vault entries first).</li>
+  <li><b>Assess</b> — audit log filter by operator/action/time; Hub → Gateway &amp; Logs audit tail; Cloud Monitor ledger tail for unexpected movements.</li>
+  <li><b>Eradicate</b> — rotate every credential the account could reach (user passwords, vendor keys, gateway secrets per §14.1); destroy the vault DB if device integrity is unknown.</li>
+  <li><b>Recover</b> — re-bootstrap credentials, reconnect marketplaces, verify first pulls are idempotent (no duplicate orders), watch DLQ for leftover poisoned events.</li>
+  <li><b>Learn</b> — file the timeline (audit rows carry timestamps/operators); tighten the failed control; re-run the security test matrix (§16).</li>
+</ol>
+
+<h3>14.3 Dead-letter &amp; outbox discipline</h3>
+<ul>
+  <li>Any non-zero DLQ is a work item: read the preserved vendor error on the event, fix cause (key/scope/payload), re-drive via the Hub's push queue.</li>
+  <li>Outbox depth rising with healthy network = cloud issue; check Cloud Monitor + Supabase status before touching the floor.</li>
+  <li>Never hand-edit operational rows to "fix" sync — replay through idempotency keys is the supported path.</li>
+</ul>
+
+<!-- ═══════════ 15. THREAT MODEL ═══════════ -->
+<h2 class="sec"><span class="n">15</span>Threat Model Summary</h2>
+<table class="threat">
+  <tr><th style="width:34mm;">Threat</th><th>Vector</th><th>Controls</th></tr>
+  <tr><td>Credential theft at rest</td><td>DB export, XSS reading storage</td><td>AES-GCM-256 vault, non-extractable keys, separate IndexedDB, fingerprints only, session envelope GCM</td></tr>
+  <tr><td>Brute force / credential stuffing</td><td>Login endpoints</td><td>PBKDF2 120k / bcrypt, lockout counters, strength validation, no default accounts</td></tr>
+  <tr><td>Authorization bypass</td><td>Crafted client calls</td><td>3-layer RBAC (router, action, RPC), RLS, warehouse allow-lists</td></tr>
+  <tr><td>Cross-tenant leakage</td><td>Warehouse switch tricks</td><td>Row stamping + compound indexes + RLS keyed on tenant/warehouse</td></tr>
+  <tr><td>OAuth code interception / CSRF</td><td>Callback handling</td><td>PKCE S256, single-use state w/ TTL, redirect origin validation</td></tr>
+  <tr><td>Open redirect</td><td>redirect_uri abuse</td><td>HTTPS/loopback + origin match in <code>validateRedirectUri</code></td></tr>
+  <tr><td>Webhook forgery / replay</td><td>Fake vendor events</td><td>HMAC-SHA256, constant-time compare, ±5 min window, 24 h event dedupe</td></tr>
+  <tr><td>SSRF / downgrade</td><td>Endpoint override abuse</td><td>HTTPS enforcement, private-host rejection in the gateway</td></tr>
+  <tr><td>Vendor quota abuse / outage amplification</td><td>Retry storms</td><td>Token buckets, jittered backoff honoring Retry-After, circuit breaker, no-retry on 4xx</td></tr>
+  <tr><td>Prototype pollution via uploads</td><td>Malicious sheets</td><td>spreadsheet.ts boundary (key stripping, caps) — contains xlsx CVEs</td></tr>
+  <tr><td>Secret leakage in repo/bundle</td><td>Commit or build artifacts</td><td>security-check build gate, gitleaks CI, service-role runtime detector, .env.example hygiene</td></tr>
+  <tr><td>History tampering</td><td>DB edits of ledger/audit</td><td>Append-only ledger REVOKEs, audit log immutability posture</td></tr>
+  <tr><td>Clickjacking / injection</td><td>Framing, third-party scripts</td><td>CSP (script-src 'self'), XFO SAMEORIGIN, object-src none, base-uri lock</td></tr>
+  <tr><td>Double-posting on replay</td><td>Sync retries, crashed sessions</td><td>Idempotency keys everywhere (edge transactions, outbox leases, command dedupe, push queue)</td></tr>
+</table>
+
+<!-- ═══════════ 16. TEST MATRIX ═══════════ -->
+<h2 class="sec"><span class="n">16</span>Security Test Matrix &amp; Verification Commands</h2>
+<table>
+  <tr><th style="width:46mm;">Control area</th><th>Test coverage</th></tr>
+  <tr><td>Password hashing / verification</td><td><code>wms-core.test.ts</code> — hash format, verify, rejection of plaintext stores; permission/route/warehouse guards</td></tr>
+  <tr><td>Lifecycle integrity (idempotency, FEFO, QC gates)</td><td><code>wms-lifecycle.test.ts</code> (29) + <code>wms-stock-engine.test.ts</code> (37)</td></tr>
+  <tr><td>Upload boundary</td><td><code>wms-spreadsheet-boundary.test.ts</code> — pollution keys, size/type caps, coercion</td></tr>
+  <tr><td>Credential vault</td><td><code>marketplace.test.ts</code> — roundtrip, ciphertext-only persistence, clear, reject-unknown-connection, masking, redaction, fingerprints</td></tr>
+  <tr><td>OAuth 2.0 / PKCE</td><td><code>marketplace.test.ts</code> — RFC 7636 test vector, verifier length, open-redirect rejection, state/CSRF rejection, token sealing, expiry skew</td></tr>
+  <tr><td>Webhook HMAC</td><td><code>marketplace.test.ts</code> — sign/verify, tamper, stale replay, missing headers, weak secret, constant-time compare, event dedupe</td></tr>
+  <tr><td>Gateway reliability + guards</td><td><code>marketplace.test.ts</code> — SSRF/HTTPS enforcement, retry-then-succeed, 4xx no-retry with redaction, 429 Retry-After, breaker open/fail-fast, audit emission; rate limiter buckets</td></tr>
+  <tr><td>Sync engine e2e</td><td><code>marketplace-sync.test.ts</code> — pull→map→upsert, idempotent re-pull w/ status preservation, error posture, queue dedupe, drain→done, retry→DLQ, lifecycle hook, channel filtering</td></tr>
+</table>
+
+<h3>Verification commands</h3>
+<table>
+  <tr><th style="width:64mm;">Command</th><th>Proves</th></tr>
+  <tr><td><code>npm run check:security</code></td><td>No secrets in tracked files (blocks build otherwise)</td></tr>
+  <tr><td><code>npm test</code></td><td>Full unit suite (153 tests incl. security matrix above)</td></tr>
+  <tr><td><code>npm run lint</code></td><td>Static analysis (0 errors)</td></tr>
+  <tr><td><code>npm run build</code></td><td>Secret gate + typecheck + production bundle + PWA</td></tr>
+  <tr><td><code>npm run test:e2e</code></td><td>Playwright smoke against the built app</td></tr>
+  <tr><td><code>bash scripts/gitleaks-ci.sh</code></td><td>History-aware secret scan</td></tr>
+  <tr><td><code>npm run docs:pdf</code></td><td>Regenerates both protocol PDFs from docs/pdf-src</td></tr>
+</table>
+
+<!-- ═══════════ 17. QUICK REFERENCE ═══════════ -->
+<h2 class="sec"><span class="n">17</span>Admin Quick Reference</h2>
+<div class="grid2">
+  <div class="mini"><h5>Environment (client, publishable only)</h5>
+    <p><code>VITE_SUPABASE_URL</code> · <code>VITE_SUPABASE_ANON_KEY</code> · <code>VITE_WMS_TENANT_CODE</code> · <code>VITE_WMS_DEFAULT_WAREHOUSE</code> · <code>VITE_WMS_ENABLE_DEMO_SEED</code> (dev only)</p></div>
+  <div class="mini"><h5>Edge secrets (<code>supabase secrets set</code>)</h5>
+    <p><code>WMS_ALLOWED_ORIGINS</code> · <code>WMS_METRICS_TOKEN</code> · <code>WMS_WEBHOOK_SECRET</code> (+ service_role used internally by the function)</p></div>
+  <div class="mini"><h5>Ports</h5>
+    <p>8080 WMS web (nginx) · 3001 Grafana · 9090 Prometheus · 6379 redis (internal) · 3000 dev server</p></div>
+  <div class="mini"><h5>Key screens</h5>
+    <p><code>/marketplace</code> Marketplace API Hub · <code>/cloud</code> Cloud Monitor (outbox/DLQ/posture) · <code>/users</code> Users &amp; RBAC · <code>/integrations</code> ERP/OMS hub</p></div>
+  <div class="mini"><h5>Audit actions to watch</h5>
+    <p><code>MARKETPLACE_SECRETS_SEALED / _CLEARED</code> · <code>MARKETPLACE_PULL / _TEST / _CONNECTION_*</code> · <code>LOGIN_SUCCESS / FAILED</code> · <code>PASSWORD_ROTATED</code> · <code>ORDER_DISPATCHED</code></p></div>
+  <div class="mini"><h5>Vault status meanings</h5>
+    <p><code>persisted</code> = key in IndexedDB (survives reload) · <code>session-only</code> = memory key (sandboxed context) — re-enter secrets after reload or fix storage permissions</p></div>
+</div>
+
+<!-- ═══════════ SIGN-OFF ═══════════ -->
+<h2 class="sec"><span class="n">A</span>Deployment Sign-off Checklist</h2>
+<table>
+  <tr><th style="width:96mm;">Item</th><th style="width:20mm;">Done</th><th>Verified by / notes</th></tr>
+  <tr class="sigrow"><td>TLS active; HSTS effective; plain-HTTP restricted</td><td></td><td></td></tr>
+  <tr class="sigrow"><td>WMS_ALLOWED_ORIGINS set to production origins</td><td></td><td></td></tr>
+  <tr class="sigrow"><td>WMS_METRICS_TOKEN set + Prometheus scrape authorized</td><td></td><td></td></tr>
+  <tr class="sigrow"><td>WMS_WEBHOOK_SECRET set + sender coordinated</td><td></td><td></td></tr>
+  <tr class="sigrow"><td>Migrations 001–008 applied; RLS + ledger REVOKE verified</td><td></td><td></td></tr>
+  <tr class="sigrow"><td>First admin bootstrapped (audit row present)</td><td></td><td></td></tr>
+  <tr class="sigrow"><td>Demo seed disabled in deployed bundle</td><td></td><td></td></tr>
+  <tr class="sigrow"><td><code>npm run check:security</code> + gitleaks green on release SHA</td><td></td><td></td></tr>
+  <tr class="sigrow"><td>Marketplace connections tested; vault shows persistent</td><td></td><td></td></tr>
+  <tr class="sigrow"><td>Grafana default credentials changed</td><td></td><td></td></tr>
+  <tr class="sigrow"><td>/healthz posture matches expectation</td><td></td><td></td></tr>
+  <tr class="sigrow"><td>Backup/restore of Supabase project verified</td><td></td><td></td></tr>
+</table>
+<p style="margin-top:8mm; color:var(--muted);">Security officer: ______________________ &nbsp;&nbsp; Date: __________ &nbsp;&nbsp; Release/SHA: __________</p>
+
+<script>
+  document.getElementById('gen-date').textContent = new Date().toISOString().slice(0,10);
+</script>
+</body>
+</html>

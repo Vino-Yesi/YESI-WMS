@@ -14,6 +14,7 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "catalog:pdf": "python scripts/generate_master_catalog.py",
+    "docs:pdf": "node scripts/generate_pdfs.mjs",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "tauri:info": "tauri info",
