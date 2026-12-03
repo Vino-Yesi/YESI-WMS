@@ -213,6 +213,21 @@ async function openEnvelope(env: VaultEnvelope): Promise<unknown | null> {
   }
 }
 
+/**
+ * Generic vault primitives for credential stores beyond marketplace
+ * connections (e.g. ERP/OMS integration endpoints). Callers persist the
+ * returned envelope in THEIR table and keep plaintext in memory only.
+ */
+export async function sealWithVault(value: unknown): Promise<VaultEnvelope> {
+  assertSecureCrypto();
+  return sealJson(value);
+}
+
+export async function openWithVault<T>(env: VaultEnvelope): Promise<T | null> {
+  assertSecureCrypto();
+  return (await openEnvelope(env)) as T | null;
+}
+
 // ─── fingerprints ───────────────────────────────────────────────────────────
 
 export async function sha256Hex(value: string): Promise<string> {

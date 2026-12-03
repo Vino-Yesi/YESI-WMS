@@ -8,7 +8,7 @@ import {
   Globe, ShoppingCart, Store, RefreshCw, ShieldCheck, KeyRound, Lock,
   CheckCircle, AlertTriangle, Loader2, Plus, Trash2,
   Terminal, Link2, Clock, Fingerprint, EyeOff, CircleDot, DownloadCloud,
-  UploadCloud, SearchCode,
+  UploadCloud, SearchCode, FileText, FileDown, FileSpreadsheet, CheckSquare, Square,
 } from 'lucide-react';
 import {
   MARKETPLACE_LABELS,
@@ -20,6 +20,7 @@ import {
 import {
   storeConnectionSecrets,
   clearConnectionSecrets,
+  openConnectionSecrets,
   vaultPersistenceStatus,
   maskSecret,
 } from '@/lib/marketplace/vault';
@@ -37,6 +38,12 @@ import {
 } from '@/lib/marketplace/syncEngine';
 import { rateLimiter } from '@/lib/marketplace/rateLimiter';
 import { circuitBreaker, recentAuditEntries } from '@/lib/marketplace/httpClient';
+import {
+  generateOrderLabelsPdf,
+  generateAssemblyListPdf,
+  generatePostingCsv,
+  downloadDocument,
+} from '@/lib/marketplace/documents';
 
 const MARKETPLACE_ICONS: Record<MarketplaceId, typeof Globe> = {
   ozon: ShoppingCart,
@@ -60,7 +67,7 @@ export default function MarketplaceHub() {
   const addNotification = useAppStore((s) => s.addNotification);
   const operator = user?.displayName || user?.username || 'System';
 
-  const [tab, setTab] = useState<'connections' | 'oauth' | 'sync' | 'ops'>('connections');
+  const [tab, setTab] = useState<'connections' | 'oauth' | 'sync' | 'docs' | 'ops'>('connections');
   const [busy, setBusy] = useState<string | null>(null);
   const [vaultStatus, setVaultStatus] = useState<'persisted' | 'memory_only' | 'unknown'>('unknown');
 
@@ -71,6 +78,7 @@ export default function MarketplaceHub() {
   const [newClientId, setNewClientId] = useState('');
   const [newApiKey, setNewApiKey] = useState('');
   const [newScope, setNewScope] = useState('');
+  const [newBaseUrl, setNewBaseUrl] = useState('');
 
   // oauth form
   const [oauthClientId, setOauthClientId] = useState('');
@@ -78,6 +86,12 @@ export default function MarketplaceHub() {
   const redirectUri = `${window.location.origin}/marketplace?oauth=callback`;
 
   const [fetchOrderId, setFetchOrderId] = useState('');
+
+  // documents tab state
+  const [docsConnectionId, setDocsConnectionId] = useState('');
+  const [selectedOrderKeys, setSelectedOrderKeys] = useState<Set<string>>(new Set());
+  const [docsBusy, setDocsBusy] = useState<string | null>(null);
+  const [batchRef, setBatchRef] = useState('');
 
   const connections = useLiveQuery(async () => db.marketplaceConnections.toArray(), []);
   const logs = useLiveQuery(
@@ -93,6 +107,13 @@ export default function MarketplaceHub() {
       .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))
       .slice(0, 50),
     [],
+  );
+  const docsOrders = useLiveQuery(
+    async () => docsConnectionId
+      ? (await db.marketplaceOrders.where('connectionId').equals(docsConnectionId).toArray())
+          .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')).slice(0, 100)
+      : [],
+    [docsConnectionId],
   );
 
   useEffect(() => {
@@ -168,6 +189,7 @@ export default function MarketplaceHub() {
         const secrets: ConnectionSecrets = {
           apiKey: newApiKey.trim(),
           clientId: newMarketplace === 'ozon' ? newClientId.trim() : undefined,
+          baseUrlOverride: newBaseUrl.trim() || undefined,
         };
         await storeConnectionSecrets(row.connectionId, secrets);
       } else if (newMarketplace === 'yandex' && oauthClientId.trim()) {
@@ -177,7 +199,7 @@ export default function MarketplaceHub() {
       await logAction('MARKETPLACE_CONNECTION_ADDED', `${row.marketplace}: ${row.name}`, operator);
       addNotification({ title: 'Connection created', message: `${row.name} added — link credentials next.`, type: 'success' });
       setShowAdd(false);
-      setNewName(''); setNewClientId(''); setNewApiKey(''); setNewScope('');
+      setNewName(''); setNewClientId(''); setNewApiKey(''); setNewScope(''); setNewBaseUrl('');
     } catch (e) {
       addNotification({ title: 'Add failed', message: e instanceof Error ? e.message : 'error', type: 'error' });
     } finally {
@@ -194,7 +216,12 @@ export default function MarketplaceHub() {
     if (!apiKey) return;
     setBusy(`save-${conn.connectionId}`);
     try {
-      const secrets: ConnectionSecrets = { apiKey, clientId: conn.clientIdentifier };
+      const prior = await openConnectionSecrets(conn.connectionId);
+      const secrets: ConnectionSecrets = {
+        apiKey,
+        clientId: conn.clientIdentifier,
+        baseUrlOverride: prior?.baseUrlOverride,
+      };
       await storeConnectionSecrets(conn.connectionId, secrets);
       addNotification({ title: 'Credentials sealed', message: 'Stored encrypted (AES-GCM-256).', type: 'success' });
     } catch (e) {
@@ -356,6 +383,7 @@ export default function MarketplaceHub() {
           ['connections', 'Connections', Globe],
           ['oauth', 'OAuth 2.0 Tokens', KeyRound],
           ['sync', 'Order Sync', RefreshCw],
+          ['docs', 'Labels & Documents', FileText],
           ['ops', 'Gateway & Logs', Terminal],
         ] as const).map(([key, label, Icon]) => (
           <button
@@ -417,6 +445,13 @@ export default function MarketplaceHub() {
                 Scope — campaign id (Yandex) or warehouse id (WB), optional
               </label>
               <input value={newScope} onChange={(e) => setNewScope(e.target.value)} placeholder="e.g. 12345678"
+                className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label className="text-xs text-text-secondary block mb-1">
+                Advanced — gateway base URL override (HTTPS only, optional)
+              </label>
+              <input value={newBaseUrl} onChange={(e) => setNewBaseUrl(e.target.value)} placeholder="https://gateway.example.com"
                 className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-sm" />
             </div>
           </div>
@@ -635,6 +670,180 @@ export default function MarketplaceHub() {
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {/* ─── Documents tab (labels / assembly / posting CSV) ─── */}
+      {tab === 'docs' && (
+        <div className="space-y-4">
+          <div className="p-4 rounded-xl border border-white/10 bg-white/[0.03] space-y-3">
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="min-w-[220px]">
+                <label className="text-xs text-text-secondary block mb-1">Marketplace connection (API-key sealed client)</label>
+                <select
+                  value={docsConnectionId}
+                  onChange={(e) => { setDocsConnectionId(e.target.value); setSelectedOrderKeys(new Set()); }}
+                  className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-sm"
+                >
+                  <option value="">Select connection…</option>
+                  {(connections ?? []).map((c) => (
+                    <option key={c.connectionId} value={c.connectionId}>
+                      {c.name} ({c.marketplace}) — {c.status}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                onClick={async () => {
+                  if (!docsConnectionId) return;
+                  setDocsBusy('pull');
+                  try {
+                    await pullMarketplaceOrders(docsConnectionId, operator);
+                    const fresh = (await db.marketplaceOrders.where('connectionId').equals(docsConnectionId).toArray())
+                      .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''));
+                    setSelectedOrderKeys(new Set(fresh.slice(0, 50).map((o) => o.recordKey)));
+                    addNotification({ title: 'Orders pulled', message: 'Latest orders fetched via the sealed API key — selection pre-filled.', type: 'success' });
+                  } finally {
+                    setDocsBusy(null);
+                  }
+                }}
+                disabled={!docsConnectionId || docsBusy === 'pull'}
+                className="px-3 py-2 rounded-lg bg-accent-sky/20 text-accent-sky border border-accent-sky/40 text-sm font-medium flex items-center gap-1.5 disabled:opacity-40"
+              >
+                {docsBusy === 'pull' ? <Loader2 className="w-4 h-4 animate-spin" /> : <DownloadCloud className="w-4 h-4" />}
+                Pull fresh orders
+              </button>
+              <div className="min-w-[160px]">
+                <label className="text-xs text-text-secondary block mb-1">Posting batch ref (CSV)</label>
+                <input value={batchRef} onChange={(e) => setBatchRef(e.target.value)} placeholder="e.g. POST-2026-1203"
+                  className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-sm" />
+              </div>
+            </div>
+            <p className="text-[11px] text-text-secondary">
+              Pull uses the connection's sealed API key through the hardened gateway (rate limit · retry · breaker). Documents are generated locally — no order data leaves this device except to the marketplace you are connected to.
+            </p>
+          </div>
+
+          {docsConnectionId && (
+            <>
+              <div className="overflow-x-auto rounded-xl border border-white/10">
+                <table className="w-full text-sm">
+                  <thead className="bg-white/[0.04] text-text-secondary">
+                    <tr>
+                      <th className="px-3 py-2 w-8"></th>
+                      <th className="text-left px-3 py-2 font-medium">Vendor order</th>
+                      <th className="text-left px-3 py-2 font-medium">Status</th>
+                      <th className="text-left px-3 py-2 font-medium">Items</th>
+                      <th className="text-left px-3 py-2 font-medium">Updated</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(docsOrders ?? []).map((o) => {
+                      const checked = selectedOrderKeys.has(o.recordKey);
+                      return (
+                        <tr key={o.recordKey} className="border-t border-white/5 hover:bg-white/[0.02]">
+                          <td className="px-3 py-2">
+                            <button
+                              onClick={() => {
+                                const next = new Set(selectedOrderKeys);
+                                if (checked) next.delete(o.recordKey); else next.add(o.recordKey);
+                                setSelectedOrderKeys(next);
+                              }}
+                              className="text-accent-sky"
+                            >
+                              {checked ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
+                            </button>
+                          </td>
+                          <td className="px-3 py-2 font-mono text-xs">{o.marketplaceOrderId}</td>
+                          <td className="px-3 py-2 text-xs">{o.vendorStatus ?? o.status}</td>
+                          <td className="px-3 py-2 text-xs text-text-secondary">{o.items.length} line(s)</td>
+                          <td className="px-3 py-2 text-xs text-text-secondary">{new Date(o.updatedAt).toLocaleTimeString()}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={async () => {
+                    const selected = (await db.marketplaceOrders.where('connectionId').equals(docsConnectionId).toArray())
+                      .filter((o) => selectedOrderKeys.has(o.recordKey));
+                    if (selected.length === 0) {
+                      addNotification({ title: 'No orders selected', message: 'Select at least one pulled order.', type: 'warning' });
+                      return;
+                    }
+                    setDocsBusy('labels');
+                    try {
+                      const doc = await generateOrderLabelsPdf(selected, { warehouseCode: 'DXB-FC1', tenantCode: 'YESI-FZCO', generatedBy: operator });
+                      downloadDocument(doc);
+                      addNotification({ title: 'Order labels generated', message: doc.summary, type: 'success' });
+                    } catch (e) {
+                      addNotification({ title: 'Label generation failed', message: e instanceof Error ? e.message : 'error', type: 'error' });
+                    } finally {
+                      setDocsBusy(null);
+                    }
+                  }}
+                  disabled={docsBusy !== null || selectedOrderKeys.size === 0}
+                  className="px-4 py-2 rounded-lg bg-accent-sky/20 text-accent-sky border border-accent-sky/40 text-sm font-medium flex items-center gap-1.5 disabled:opacity-40"
+                >
+                  {docsBusy === 'labels' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileText className="w-4 h-4" />}
+                  Order labels PDF ({selectedOrderKeys.size})
+                </button>
+                <button
+                  onClick={async () => {
+                    const selected = (await db.marketplaceOrders.where('connectionId').equals(docsConnectionId).toArray())
+                      .filter((o) => selectedOrderKeys.has(o.recordKey));
+                    if (selected.length === 0) {
+                      addNotification({ title: 'No orders selected', message: 'Select at least one pulled order.', type: 'warning' });
+                      return;
+                    }
+                    setDocsBusy('assembly');
+                    try {
+                      const doc = await generateAssemblyListPdf(selected, { warehouseCode: 'DXB-FC1', tenantCode: 'YESI-FZCO', generatedBy: operator });
+                      downloadDocument(doc);
+                      addNotification({ title: 'Assembly list generated', message: doc.summary, type: 'success' });
+                    } catch (e) {
+                      addNotification({ title: 'Assembly list failed', message: e instanceof Error ? e.message : 'error', type: 'error' });
+                    } finally {
+                      setDocsBusy(null);
+                    }
+                  }}
+                  disabled={docsBusy !== null || selectedOrderKeys.size === 0}
+                  className="px-4 py-2 rounded-lg bg-accent-green/20 text-accent-green border border-accent-green/40 text-sm font-medium flex items-center gap-1.5 disabled:opacity-40"
+                >
+                  {docsBusy === 'assembly' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileDown className="w-4 h-4" />}
+                  Assembly list PDF
+                </button>
+                <button
+                  onClick={async () => {
+                    const selected = (await db.marketplaceOrders.where('connectionId').equals(docsConnectionId).toArray())
+                      .filter((o) => selectedOrderKeys.has(o.recordKey));
+                    if (selected.length === 0) {
+                      addNotification({ title: 'No orders selected', message: 'Select at least one pulled order.', type: 'warning' });
+                      return;
+                    }
+                    setDocsBusy('csv');
+                    try {
+                      const doc = generatePostingCsv(selected, { batchRef: batchRef.trim() || undefined });
+                      downloadDocument(doc);
+                      addNotification({ title: 'Posting CSV generated', message: doc.summary, type: 'success' });
+                    } catch (e) {
+                      addNotification({ title: 'CSV generation failed', message: e instanceof Error ? e.message : 'error', type: 'error' });
+                    } finally {
+                      setDocsBusy(null);
+                    }
+                  }}
+                  disabled={docsBusy !== null || selectedOrderKeys.size === 0}
+                  className="px-4 py-2 rounded-lg bg-accent-yellow/20 text-accent-yellow border border-accent-yellow/40 text-sm font-medium flex items-center gap-1.5 disabled:opacity-40"
+                >
+                  {docsBusy === 'csv' ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileSpreadsheet className="w-4 h-4" />}
+                  Posting CSV
+                </button>
+              </div>
+            </>
+          )}
         </div>
       )}
 

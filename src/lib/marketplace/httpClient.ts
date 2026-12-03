@@ -149,6 +149,85 @@ export function recentAuditEntries(): GatewayAuditEntry[] {
   return [...inMemoryAudit];
 }
 
+/**
+ * One-shot secure reachability probe for generic integration endpoints
+ * (ERP/OMS/TMS). Enforces HTTPS + SSRF rules, hard timeout, no retries
+ * (probes must never hammer a third-party system), and records an audit
+ * entry through the shared gateway pipeline.
+ */
+export async function probeEndpoint(params: {
+  url: string;
+  method?: 'GET' | 'HEAD';
+  headers?: Record<string, string>;
+  timeoutMs?: number;
+  redact?: string[];
+}): Promise<{ ok: boolean; status: number; message: string; durationMs: number }> {
+  const startedAt = Date.now();
+  try {
+    assertHttpsUrl(params.url);
+  } catch (e) {
+    const message = e instanceof Error ? e.message : 'invalid URL';
+    recordAudit({
+      ts: new Date().toISOString(),
+      marketplace: 'ozon', // generic endpoints share the audit pipeline
+      method: 'PROBE',
+      path: safePath(params.url),
+      ok: false,
+      durationMs: Date.now() - startedAt,
+      attempt: 1,
+      outcome: 'client_error',
+    });
+    return { ok: false, status: 0, message, durationMs: Date.now() - startedAt };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 10_000);
+  try {
+    const resp = await fetch(params.url, {
+      method: params.method ?? 'GET',
+      headers: params.headers,
+      signal: controller.signal,
+    });
+    const durationMs = Date.now() - startedAt;
+    const message = resp.ok
+      ? `Endpoint reachable (HTTP ${resp.status})`
+      : `Endpoint responded HTTP ${resp.status}${resp.status === 401 || resp.status === 403 ? ' — credential rejected' : ''}`;
+    recordAudit({
+      ts: new Date().toISOString(),
+      marketplace: 'ozon',
+      method: 'PROBE',
+      path: new URL(params.url).pathname,
+      httpStatus: resp.status,
+      ok: resp.ok,
+      durationMs,
+      attempt: 1,
+      outcome: classifyStatus(resp.status),
+    });
+    return { ok: resp.ok, status: resp.status, message: redactSecrets(message, params.redact ?? []), durationMs };
+  } catch (e) {
+    const durationMs = Date.now() - startedAt;
+    const raw = e instanceof Error ? e.message : 'probe failed';
+    const aborted = raw.toLowerCase().includes('abort');
+    recordAudit({
+      ts: new Date().toISOString(),
+      marketplace: 'ozon',
+      method: 'PROBE',
+      path: safePath(params.url),
+      ok: false,
+      durationMs,
+      attempt: 1,
+      outcome: aborted ? 'timeout' : 'network',
+    });
+    return {
+      ok: false,
+      status: 0,
+      message: redactSecrets(aborted ? 'Probe timed out' : `Network error: ${raw}`, params.redact ?? []),
+      durationMs,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }

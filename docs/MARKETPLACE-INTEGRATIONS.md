@@ -162,3 +162,33 @@ Extend for a new marketplace:
   accidental bans from retry storms.
 - Tenancy: pulled orders carry `tenantCode` + `warehouseCode` from the
   connection, preserving the "one warehouse at a time" invariant.
+
+## Integration Hub hardening (v1.4)
+
+- `src/lib/integrations/secureEndpoints.ts` — endpoint credentials are sealed with AES-GCM-256
+  (`saveEndpointCredentials`), surfaced only as masked fingerprints
+  (`readEndpointFingerprints`), and unsealed solely inside the probe path.
+- `validateEndpointUrl` rejects non-HTTPS and private-network targets
+  (`MARKETPLACE_INSECURE_URL` / `MARKETPLACE_SSRF_BLOCKED`) before anything is persisted;
+  `probeEndpoint` re-validates at request time (10 s abort, audited as `INTEGRATION_PROBE`).
+- The Add/Edit forms in `IntegrationHub.tsx` carry password fields for API key / webhook
+  secret; card actions: 🔍 secure probe, 🔑 set key, plus per-secret wipe chips.
+
+## Labels & Documents tab
+
+`MarketplaceHub.tsx → Labels & Documents` pulls fresh orders through a sealed API-key
+connection (hardened gateway: rate limit · retry · breaker) and generates locally:
+
+| Document | Function | Layout | Audit |
+|---|---|---|---|
+| Order labels PDF | `generateOrderLabelsPdf` | 100×150 mm, 2 per A4 page, Code128 posting barcode + QR | `MARKETPLACE_LABELS_GENERATED` |
+| Assembly list PDF | `generateAssemblyListPdf` | Section A SKU-consolidated pick list, Section B per-order check-off | `MARKETPLACE_ASSEMBLY_LIST_GENERATED` |
+| Posting CSV | `generatePostingCsv` | 16 columns, RFC 4180 quoting, CRLF, UTF-8 BOM, batch ref | `MARKETPLACE_POSTING_CSV_GENERATED` |
+
+Connections additionally accept an **HTTPS-only gateway base-URL override**
+(`baseUrlOverride`, sealed with the other secrets) for sandbox/regional endpoints.
+Offline regeneration of the demo documents:
+
+```
+EXPORT_DOCS=1 npx vitest run src/__tests__/zz-export-documents.test.ts   # → exports/
+```
