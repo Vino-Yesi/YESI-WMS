@@ -77,6 +77,8 @@ jobs:
           VITE_WMS_TENANT_CODE: YESI-FZCO
           VITE_WMS_DEFAULT_WAREHOUSE: DXB-FC1
         run: npm run build
+      - name: Enforce bundle budget (fails CI on vendor creep)
+        run: npm run check:bundle
       - name: Upload web dist artifact
         uses: actions/upload-artifact@v4
         with:

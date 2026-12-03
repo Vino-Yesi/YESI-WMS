@@ -10,6 +10,8 @@ import InstallPrompt from '@/components/InstallPrompt';
 import CommandPalette from '@/components/CommandPalette';
 import AIAssistant from '@/components/AIAssistant';
 import { RouteErrorBoundary } from '@/components/ErrorBoundary';
+import { RUNTIME_ERROR_EVENT } from '@/lib/resilience';
+import { useAppStore } from '@/lib/store';
 import { ShieldAlert, AlertTriangle } from 'lucide-react';
 import Login from '@/pages/Login';
 
@@ -223,6 +225,23 @@ export default function App() {
   // Surfaces the build-time seeding posture so a production deployment can never
   // silently ship demo credentials.
   const demoSeedPosture = DEMO_SEED_ENABLED ? 'demo-seed enabled' : 'demo-seed disabled';
+
+  // v1.5 resilience net → notification center: global runtime errors surface
+  // as toasts (the net itself already wrote the audit trail).
+  const addNotification = useAppStore((s) => s.addNotification);
+  useEffect(() => {
+    const onRuntimeError = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ kind: string; message: string }>).detail;
+      if (!detail) return;
+      addNotification({
+        title: detail.kind === 'uncaught_error' ? 'Unexpected error' : 'Background operation failed',
+        message: detail.message,
+        type: 'error',
+      });
+    };
+    window.addEventListener(RUNTIME_ERROR_EVENT, onRuntimeError);
+    return () => window.removeEventListener(RUNTIME_ERROR_EVENT, onRuntimeError);
+  }, [addNotification]);
 
   useEffect(() => {
     let cancelled = false;
