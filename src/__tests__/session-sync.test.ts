@@ -22,7 +22,11 @@ const evt = (over: Partial<SessionEvent> = {}): SessionEvent => ({
 
 describe('parseSessionEvent', () => {
   it('accepts a valid signed-out event', () => {
-    expect(parseSessionEvent(evt())).toEqual(evt());
+    // Compare against the SAME instance: evt() stamps `at` with a fresh
+    // Date each call, so two calls can straddle a millisecond boundary
+    // (latent race that only passed when both calls landed in the same ms).
+    const e = evt();
+    expect(parseSessionEvent(e)).toEqual(e);
   });
 
   it('accepts a rotated event', () => {

@@ -186,3 +186,30 @@ body.pwa-standalone {
   padding-left: max(0px, var(--safe-left));
   padding-right: max(0px, var(--safe-right));
 }
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Reduced-motion audit (roadmap gap #8) — global kill-switch.
+   JS-driven motion is handled by src/lib/motion.tsx (ReducedMotionProvider +
+   data-reduced-motion); this media query zeroes every CSS transition/animation
+   so OS-level reduced-motion users get an instant, calm UI everywhere.
+   `html[data-reduced-motion="on"]` additionally covers the explicit override.
+   ───────────────────────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+html[data-reduced-motion='on'] *,
+html[data-reduced-motion='on'] *::before,
+html[data-reduced-motion='on'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}

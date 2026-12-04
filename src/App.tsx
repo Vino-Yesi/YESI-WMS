@@ -1,5 +1,7 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { I18nProvider } from '@/lib/i18n';
+import { ReducedMotionProvider } from '@/lib/motion';
 import { seedDatabase, DEMO_SEED_ENABLED, requiresBootstrap } from '@/lib/db';
 import { startHybridSyncEngine, setActiveWarehouseCode, migrateLegacyOutbox } from '@/lib/supabaseSync';
 import { runtimeConfig } from '@/lib/config';
@@ -312,20 +314,24 @@ export default function App() {
   }
 
   return (
-    <AuthProvider>
-      <RouteErrorBoundary title="Application Error">
-        {bootWarning && (
-          <div className="bg-amber-500/15 border-b border-amber-500/30 text-amber-300 text-xs px-4 py-1.5 flex items-center justify-center gap-2 z-50 relative">
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-            <span>{bootWarning}</span>
-          </div>
-        )}
-        <OfflineIndicator />
-        <InstallPrompt />
-        <CommandPalette />
-        <AIAssistant />
-        <AppRoutes />
-      </RouteErrorBoundary>
-    </AuthProvider>
+    <I18nProvider>
+      <ReducedMotionProvider>
+        <AuthProvider>
+          <RouteErrorBoundary title="Application Error">
+            {bootWarning && (
+              <div className="bg-amber-500/15 border-b border-amber-500/30 text-amber-300 text-xs px-4 py-1.5 flex items-center justify-center gap-2 z-50 relative">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>{bootWarning}</span>
+              </div>
+            )}
+            <OfflineIndicator />
+            <InstallPrompt />
+            <CommandPalette />
+            <AIAssistant />
+            <AppRoutes />
+          </RouteErrorBoundary>
+        </AuthProvider>
+      </ReducedMotionProvider>
+    </I18nProvider>
   );
 }

@@ -19,7 +19,8 @@
     "tauri:info": "tauri info",
     "test": "vitest run src/__tests__",
     "test:e2e": "playwright test",
-    "test:e2e:ui": "playwright test --ui"
+    "test:e2e:ui": "playwright test --ui",
+    "warm:edge": "node scripts/warm-edge-cache.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

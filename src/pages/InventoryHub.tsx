@@ -3,6 +3,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { db, logAction, type StockBalance } from '@/lib/db';
 import { getStockScope, upsertDimension, refreshInventoryRollup, type StockScope } from '@/lib/stockBalances';
 import { getActiveWarehouseCode, enqueueCloudOperation } from '@/lib/supabaseSync';
+import { checkGhostPosting, auditGhostPosting, describeGhostFinding, type GhostPostingFinding } from '@/lib/ghostPosting';
+import { useVirtualWindow } from '@/lib/useVirtualWindow';
+import { useI18n } from '@/lib/i18n';
 import { useAuth } from '@/lib/auth';
 import { AlertTriangle, Search, Package, MapPin, Barcode, Hash, DollarSign, Timer, Calendar, TrendingUp, Plus, X, History, Tag, Box, Ruler, ScanLine, Truck, ShieldAlert, Sparkles } from 'lucide-react';
 import BarcodeReader from '@/components/BarcodeReader';
@@ -36,6 +39,7 @@ function daysUntilExpiry(expiryDate?: string): number | null {
 
 export default function InventoryHub() {
   const { user, can } = useAuth();
+  const { t } = useI18n();
   const canAdjustStock = can('inventory.adjust');
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [movements, setMovements] = useState<InventoryMovement[]>([]);
@@ -55,6 +59,7 @@ export default function InventoryHub() {
   const [activeTab, setActiveTab] = useState<'all' | 'traceability' | 'expiry'>('all');
   const [showScanner, setShowScanner] = useState(false);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
+  const [ghostFindings, setGhostFindings] = useState<GhostPostingFinding[]>([]);
   const [lotInboundRecords, setLotInboundRecords] = useState<InboundRecord[]>([]);
   // v3: dimensional stock + active scope. Every query on this screen is bound to
   // ONE warehouse, and every adjustment names the bin/lot it touches.
@@ -189,6 +194,26 @@ export default function InventoryHub() {
     return { expired, within7, within30 };
   }, [inventory]);
 
+  // Page budget gate (roadmap gap #3): traceability/expiry tables window
+  // their rows so the DOM stays bounded regardless of ledger volume.
+  const traceRows = useMemo(
+    () => filteredInventory.filter(i => i.lotNumber || i.batchNumber || i.barcode || i.rfidTag),
+    [filteredInventory],
+  );
+  const traceWindow = useVirtualWindow(traceRows.length, { rowHeight: 44, viewportHeight: 480 });
+  const expiryRows = useMemo(
+    () => filteredInventory
+      .filter(i => i.expiryDate)
+      .sort((a, b) => {
+        const da = daysUntilExpiry(a.expiryDate) ?? 999;
+        const dbv = daysUntilExpiry(b.expiryDate) ?? 999;
+        return da - dbv;
+      }),
+    [filteredInventory],
+  );
+  const expiryWindow = useVirtualWindow(expiryRows.length, { rowHeight: 44, viewportHeight: 480 });
+
+
   const abcDistribution = useMemo(() => {
     const counts = { A: 0, B: 0, C: 0 };
     inventory.forEach(i => { counts[getABCClass(i)]++; });
@@ -253,6 +278,21 @@ export default function InventoryHub() {
         `Corrected ${prev.sku} from ${prev.stock ?? 0} to ${newStock} via ${target.location}/${target.lotNumber} (${scope.warehouseCode})`,
         user?.displayName || 'Supervisor',
       );
+      // Ghost-posting audit (roadmap gap #10): flag, never block.
+      const overrideSignal = {
+        tenantCode: scope.tenantCode,
+        warehouseCode: scope.warehouseCode,
+        sku: prev.sku,
+        location: target.location,
+        lotNumber: target.lotNumber,
+        stockStatus: 'AVAILABLE',
+        qtyDelta: delta,
+        transactionType: 'adjustment',
+        note: `Stock correction ${prev.stock ?? 0} -> ${newStock}`,
+      };
+      const overrideFindings = await checkGhostPosting(overrideSignal);
+      setGhostFindings(overrideFindings);
+      void auditGhostPosting(overrideSignal, overrideFindings, user?.displayName || 'Supervisor');
       void enqueueCloudOperation(
         'stock_movement',
         {
@@ -311,6 +351,21 @@ export default function InventoryHub() {
         `Adjusted ${adjustItem.sku} by ${delta} at ${bin}/${lot} [${adjustStatus}] in ${scope.warehouseCode}: ${adjustReason || 'manual'}`,
         user?.displayName || 'Unknown',
       );
+      // Ghost-posting audit (roadmap gap #10): flag, never block.
+      const adjustSignal = {
+        tenantCode: scope.tenantCode,
+        warehouseCode: scope.warehouseCode,
+        sku: adjustItem.sku,
+        location: bin,
+        lotNumber: lot,
+        stockStatus: adjustStatus,
+        qtyDelta: delta,
+        transactionType: adjustStatus === 'AVAILABLE' ? 'adjustment' : 'qc_adjustment',
+        note: adjustReason || 'Manual adjustment',
+      };
+      const adjustFindings = await checkGhostPosting(adjustSignal);
+      setGhostFindings(adjustFindings);
+      void auditGhostPosting(adjustSignal, adjustFindings, user?.displayName || 'Supervisor');
       void enqueueCloudOperation(
         'stock_movement',
         {
@@ -763,7 +818,11 @@ export default function InventoryHub() {
           })()}
 
           {activeTab === 'traceability' && (
-            <div className="overflow-x-auto">
+            <div
+              className="overflow-x-auto"
+              style={{ maxHeight: 480, overflowY: 'auto' }}
+              onScroll={traceWindow.onScroll}
+            >
               <table className="w-full">
                 <thead>
                   <tr className="text-[10px] text-text-secondary uppercase tracking-widest border-b border-white/[0.06]">
@@ -777,7 +836,8 @@ export default function InventoryHub() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredInventory.filter(i => i.lotNumber || i.batchNumber || i.barcode || i.rfidTag).map((item) => (
+                  <tr style={{ height: traceWindow.padTop }} aria-hidden="true" />
+                  {traceRows.slice(traceWindow.visibleStart, traceWindow.visibleEnd).map((item) => (
                     <tr key={item.id} className="border-b border-white/[0.04] hover:bg-white/[0.02] transition-colors">
                       <td className="py-2 px-2 text-xs font-mono text-text-primary">{item.sku}</td>
                       <td className="py-2 px-2 text-xs">
@@ -795,16 +855,30 @@ export default function InventoryHub() {
                       </td>
                     </tr>
                   ))}
+                  <tr style={{ height: traceWindow.padBottom }} aria-hidden="true" />
                 </tbody>
               </table>
-              {filteredInventory.filter(i => i.lotNumber || i.batchNumber || i.barcode || i.rfidTag).length === 0 && (
+              {traceRows.length === 0 && (
                 <p className="text-xs text-text-secondary text-center py-8">No traceable items found</p>
+              )}
+              {traceWindow.isWindowed && (
+                <p className="text-[10px] text-text-secondary text-center py-2">
+                  {t('trace.window', {
+                    from: traceWindow.visibleStart + 1,
+                    to: traceWindow.visibleEnd,
+                    total: traceRows.length,
+                  })}
+                </p>
               )}
             </div>
           )}
 
           {activeTab === 'expiry' && (
-            <div className="overflow-x-auto">
+            <div
+              className="overflow-x-auto"
+              style={{ maxHeight: 480, overflowY: 'auto' }}
+              onScroll={expiryWindow.onScroll}
+            >
               <table className="w-full">
                 <thead>
                   <tr className="text-[10px] text-text-secondary uppercase tracking-widest border-b border-white/[0.06]">
@@ -818,11 +892,8 @@ export default function InventoryHub() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredInventory.filter(i => i.expiryDate).sort((a, b) => {
-                    const da = daysUntilExpiry(a.expiryDate) ?? 999;
-                    const db = daysUntilExpiry(b.expiryDate) ?? 999;
-                    return da - db;
-                  }).map((item) => {
+                  <tr style={{ height: expiryWindow.padTop }} aria-hidden="true" />
+                  {expiryRows.slice(expiryWindow.visibleStart, expiryWindow.visibleEnd).map((item) => {
                     const days = daysUntilExpiry(item.expiryDate);
                     const isExpired = days !== null && days < 0;
                     const isCritical = days !== null && days >= 0 && days <= 7;
@@ -847,10 +918,20 @@ export default function InventoryHub() {
                       </tr>
                     );
                   })}
+                  <tr style={{ height: expiryWindow.padBottom }} aria-hidden="true" />
                 </tbody>
               </table>
-              {filteredInventory.filter(i => i.expiryDate).length === 0 && (
+              {expiryRows.length === 0 && (
                 <p className="text-xs text-text-secondary text-center py-8">No expiry-tracked items</p>
+              )}
+              {expiryWindow.isWindowed && (
+                <p className="text-[10px] text-text-secondary text-center py-2">
+                  {t('trace.window', {
+                    from: expiryWindow.visibleStart + 1,
+                    to: expiryWindow.visibleEnd,
+                    total: expiryRows.length,
+                  })}
+                </p>
               )}
             </div>
           )}
@@ -1114,6 +1195,31 @@ export default function InventoryHub() {
               </div>
               {overrideError && (
                 <p className="text-[11px] text-accent-red bg-accent-red/10 border border-accent-red/20 rounded-md px-3 py-2 mb-3">{overrideError}</p>
+              )}
+              {ghostFindings.length > 0 && (
+                <div
+                  className="text-[11px] text-accent-yellow bg-accent-yellow/10 border border-accent-yellow/20 rounded-md px-3 py-2 mb-3"
+                  role="alert"
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className="flex items-center gap-1.5 font-semibold">
+                      <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                      {t('ghost.banner')}
+                    </span>
+                    <button
+                      type="button"
+                      className="text-[10px] underline text-text-secondary hover:text-text-primary"
+                      onClick={() => setGhostFindings([])}
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                  <ul className="list-disc pl-4 space-y-0.5 text-text-secondary">
+                    {ghostFindings.map((f, idx) => (
+                      <li key={`${f.kind}-${idx}`}>{describeGhostFinding(f)}</li>
+                    ))}
+                  </ul>
+                </div>
               )}
               <button
                 onClick={handleAdjustment}
