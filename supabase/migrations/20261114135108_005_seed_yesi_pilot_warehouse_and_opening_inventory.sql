@@ -260,7 +260,7 @@ BEGIN
     required_skus, lines, total_amount, currency, carrier_name, service_level, weight_kg, suggested_box
   )
   SELECT
-    v_tenant_id, v_dxb_id, v_customer_id, o.order_number, 'ozon', o.status, o.priority,
+    v_tenant_id, v_dxb_id, v_customer_id, o.order_number, 'ozon', 'Pending', o.priority,
     o.sku_code,
     jsonb_build_array(jsonb_build_object('sku', o.sku_code, 'qty', 1, 'price', s.unit_price)),
     s.unit_price, 'USD', 'GBS Express', 'Ozon Global', s.weight_kg,
