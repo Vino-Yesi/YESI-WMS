@@ -1041,6 +1041,27 @@ export async function logAction(action: string, details: string, operator: strin
   void enqueueCloudOperation('audit_log', { action, details, operator }).catch(() => {});
 }
 
+/**
+ * v3.2 fix: keyed upsert for the preferences table.
+ *
+ * `preferences` uses an auto-increment primary ('++id, key') with a NON-unique
+ * key index — a bare `put()` without an id ADDS a duplicate row on every call,
+ * and readers using `.where('key').equals(...).first()` then silently resolve
+ * to the OLDEST row forever (latent v1.7 bug that broke repeated Telegram
+ * link attempts: every new pending code was shadowed by the first, expired
+ * one). All writers that address a preference by key MUST use this helper.
+ */
+export async function upsertPreferenceByKey(key: string, value: string, createdAt?: string): Promise<void> {
+  const ts = createdAt ?? new Date().toISOString();
+  const existing = await db.preferences.where('key').equals(key).first();
+  if (existing?.id != null) {
+    await db.preferences.update(existing.id, { value, createdAt: ts });
+  } else {
+    await db.preferences.add({ key, value, createdAt: ts });
+  }
+}
+
+
 /** Normalize template raw key for matching */
 export function normalizeTemplateRaw(raw: string): string {
   return raw.trim().replace(/\s+/g, ' ');

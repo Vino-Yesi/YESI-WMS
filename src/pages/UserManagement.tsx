@@ -275,13 +275,25 @@ export default function UserManagement() {
   const handleLinkChat = async (username: string) => {
     setTgBusy(true);
     setTgMsg(null);
+    // hoisted so catch/finally can reference the attempt's code — `code` is
+    // try-block-scoped and referencing it there throws ReferenceError
+    // (surfaced as UNHANDLED_REJECTION and left tgBusy stuck).
+    let attemptCode: string | null = null;
     try {
       const code = await generateTelegramLinkCode(username, currentUser?.username || 'admin');
+      attemptCode = code;
       setTgLinking({ username, code });
       const row = await pollTelegramLink(username, currentUser?.username || 'admin', {
         deadlineMs: 90_000,
-        isCancelled: () => tgLinkingRef.current?.username !== username,
+        // v3.2 fix: cancel by the attempt's unique code, not the username —
+        // the old username-based check never fired for the same operator, so
+        // re-clicks stacked concurrent poll loops that stole each other's
+        // Bot API updates (first reader pops the batch) and the fresh
+        // /start code was silently discarded by a zombie loop.
+        isCancelled: () => tgLinkingRef.current?.code !== code,
       });
+      const stale = tgLinkingRef.current?.code !== code;
+      if (stale) return; // a newer attempt owns the UI — don't clobber its state
       if (row) {
         setTgMsg({ kind: 'ok', text: `Linked “${row.chatName}” for ${username}.` });
       } else {
@@ -290,10 +302,12 @@ export default function UserManagement() {
       setTgLinking(null);
       await loadTelegram();
     } catch (e) {
-      setTgMsg({ kind: 'err', text: e instanceof Error ? e.message : 'Link failed.' });
-      setTgLinking(null);
+      if (tgLinkingRef.current?.code === attemptCode) {
+        setTgMsg({ kind: 'err', text: e instanceof Error ? e.message : 'Link failed.' });
+        setTgLinking(null);
+      }
     } finally {
-      setTgBusy(false);
+      if (tgLinkingRef.current?.code === attemptCode) setTgBusy(false);
     }
   };
 

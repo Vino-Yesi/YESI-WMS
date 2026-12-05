@@ -12,7 +12,7 @@
  *   bot config sets enforce=true — `otpHoldDecision()` is the pure policy.
  */
 
-import { db, logAction } from '@/lib/db';
+import { db, logAction, upsertPreferenceByKey } from '@/lib/db';
 import { sha256Hex } from '@/lib/marketplace/vault';
 import { sendEmailOtpMail } from '@/lib/email';
 import { maskEmail, maskHandle, type OtpChannel } from '@/lib/otpChannels';
@@ -84,11 +84,10 @@ async function markThrottle(username: string): Promise<void> {
   const t = await getThrottle(username);
   const hourStart = now - t.hourStart < 3_600_000 ? t.hourStart : now;
   const hourCount = now - t.hourStart < 3_600_000 ? t.hourCount + 1 : 1;
-  await db.preferences.put({
-    key: THROTTLE_KEY(username),
-    value: JSON.stringify({ lastSentAt: now, hourStart, hourCount } satisfies ThrottleState),
-    createdAt: new Date().toISOString(),
-  });
+  await upsertPreferenceByKey(
+    THROTTLE_KEY(username),
+    JSON.stringify({ lastSentAt: now, hourStart, hourCount } satisfies ThrottleState),
+  );
 }
 
 export async function isOtpRateLimited(username: string): Promise<{ limited: boolean; waitMs: number; hourlyBlocked: boolean }> {

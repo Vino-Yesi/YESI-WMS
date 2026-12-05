@@ -11,7 +11,7 @@
  *   token (redacted to `••••`).
  */
 
-import { db, logAction, type TelegramLinkRow } from '@/lib/db';
+import { db, logAction, upsertPreferenceByKey, type TelegramLinkRow } from '@/lib/db';
 import { sealWithVault, openWithVault, fingerprintSecret } from '@/lib/marketplace/vault';
 import { validateEndpointUrl } from '@/lib/integrations/secureEndpoints';
 import type {
@@ -54,7 +54,7 @@ export async function saveTelegramBotConfig(input: {
     configuredAt: new Date().toISOString(),
     configuredBy: input.operator,
   };
-  await db.preferences.put({ key: CONFIG_PREF_KEY, value: JSON.stringify(config), createdAt: new Date().toISOString() });
+  await upsertPreferenceByKey(CONFIG_PREF_KEY, JSON.stringify(config));
   await logAction('TELEGRAM_BOT_CONFIGURED', `Bot token sealed (${tokenFingerprint.masked}), enforce=${input.enforce}`, input.operator);
   return { fingerprintMasked: tokenFingerprint.masked };
 }
@@ -198,11 +198,10 @@ function randomLinkCode(): string {
  */
 export async function generateTelegramLinkCode(username: string, operator: string): Promise<string> {
   const code = randomLinkCode();
-  await db.preferences.put({
-    key: `${LINK_PENDING_PREFIX}${username.toLowerCase()}`,
-    value: JSON.stringify({ code, expiresAt: Date.now() + LINK_TTL_MS, operator }),
-    createdAt: new Date().toISOString(),
-  });
+  await upsertPreferenceByKey(
+    `${LINK_PENDING_PREFIX}${username.toLowerCase()}`,
+    JSON.stringify({ code, expiresAt: Date.now() + LINK_TTL_MS, operator }),
+  );
   return code;
 }
 
@@ -247,6 +246,23 @@ export async function pollTelegramLink(
   if (!pendingPref) throw new Error('TELEGRAM_NO_PENDING_LINK: generate a link code first.');
   const pending = JSON.parse(pendingPref.value) as { code: string; expiresAt: number; operator: string };
   if (pending.expiresAt < Date.now()) throw new Error('TELEGRAM_LINK_EXPIRED: generate a new code.');
+
+  // v3.2 fix: fail FAST when the bot config cannot be opened. botApiCall marks
+  // a missing config as transportError, and the loop below treats transport
+  // errors as transient — so a sealed envelope that fails to decrypt (e.g.
+  // vault key lost on reload) used to spin silently for the whole deadline:
+  // no fetch, no audit, no link. Probe once and refuse loudly instead.
+  if (!opts?.token || !opts?.apiBaseUrl) {
+    const probeConfig = await getTelegramBotConfig();
+    if (!probeConfig) {
+      await logAction(
+        'TELEGRAM_LINK_POLL_ERROR',
+        'Bot config unavailable (sealed envelope unopenable) — link polling refused',
+        operator,
+      );
+      throw new Error('TELEGRAM_NOT_CONFIGURED: seal a bot token before linking a chat.');
+    }
+  }
 
   const deadline = Date.now() + (opts?.deadlineMs ?? 90_000);
   let offset = 0;
