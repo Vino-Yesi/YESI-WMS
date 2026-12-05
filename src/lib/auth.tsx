@@ -29,6 +29,8 @@ import {
 } from './supabase';
 import { safeLocalStorage, safeSessionStorage, safeRandomId } from './safeStorage';
 import { broadcastSessionEvent, onSessionEvent, shouldForceSignOut } from './sessionSync';
+import { getLocalLockoutState, saveLocalLockoutState } from './lockout';
+import { requestLoginCode, resendActiveLoginCode, type OtpRequestOutcome } from './otpLogin';
 import {
   otpEnforceMode,
   otpHoldDecision,
@@ -46,7 +48,7 @@ export interface AuthUser {
   warehouseCode: string;
   warehouseName?: string;
   allowedWarehouses: string[];
-  authMode: 'supabase-pgcrypto' | 'edge-pbkdf2';
+  authMode: 'supabase-pgcrypto' | 'edge-pbkdf2' | 'edge-otp';
   /**
    * Server-set flag (migration 008). A legacy/demo credential or a freshly
    * bootstrapped admin must rotate the password before floor operations run.
@@ -75,11 +77,6 @@ interface EncryptedSessionPayload {
   issuedAt: string;
 }
 
-interface LockoutRecord {
-  count: number;
-  lockedUntil: number;
-}
-
 export interface LoginOutcome {
   ok: boolean;
   code?:
@@ -98,6 +95,14 @@ export interface LoginOutcome {
   /** Valid session data, withheld from the app until rotation completes. */
   pendingUser?: AuthUser;
   pendingSessionToken?: string | null;
+}
+
+/** v3.1 — an OTP-first login waiting for its 6-digit code to be verified. */
+export interface PendingOtpLogin {
+  username: string;
+  displayName?: string;
+  channel: 'telegram' | 'email';
+  maskedDestination: string;
 }
 
 interface AuthContextType {
@@ -130,6 +135,14 @@ interface AuthContextType {
   resendTelegramOtp: () => Promise<LoginOutcome>;
   /** v1.7 — operator awaiting Telegram code verification. */
   pendingOtpUser: AuthUser | null;
+  /** v3.1 — OTP-first: send a code to the channel owned by `identifier`. */
+  requestOtpLogin: (identifier: string) => Promise<OtpRequestOutcome>;
+  /** v3.1 — OTP-first: verify the code and mint the session. */
+  verifyOtpLogin: (code: string, warehouseCode?: string) => Promise<LoginOutcome>;
+  /** v3.1 — OTP-first: re-send over the live challenge's channel. */
+  resendOtpLogin: () => Promise<LoginOutcome>;
+  /** v3.1 — identifier currently awaiting OTP-first verification. */
+  pendingOtpLogin: PendingOtpLogin | null;
   isAdmin: boolean;
   isSupervisor: boolean;
   can: (permission: string) => boolean;
@@ -158,6 +171,10 @@ const AuthContext = createContext<AuthContextType>({
   verifyTelegramOtp: async () => ({ ok: false, code: 'INVALID_CREDENTIALS', message: 'Auth provider not mounted' }),
   resendTelegramOtp: async () => ({ ok: false, code: 'INVALID_CREDENTIALS', message: 'Auth provider not mounted' }),
   pendingOtpUser: null,
+  requestOtpLogin: async () => ({ ok: false, code: 'IDENTIFIER_UNKNOWN', message: 'Auth provider not mounted' }),
+  verifyOtpLogin: async () => ({ ok: false, code: 'INVALID_CREDENTIALS', message: 'Auth provider not mounted' }),
+  resendOtpLogin: async () => ({ ok: false, code: 'INVALID_CREDENTIALS', message: 'Auth provider not mounted' }),
+  pendingOtpLogin: null,
   isAdmin: false,
   isSupervisor: false,
   can: () => false,
@@ -171,7 +188,6 @@ const SESSION_TIMEOUT_MINUTES = 45;
 const MAX_FAILED_ATTEMPTS = 5;
 const SESSION_STORAGE_KEY = 'yesi_wms_session_enc_v2';
 const LEGACY_LOCALSTORAGE_KEY = 'vortex_session';
-const LOCKOUT_PREF_PREFIX = 'auth_lockout:';
 
 function getDeviceId(): string {
   let id = safeSessionStorage.getItem('yesi_device_id');
@@ -180,36 +196,6 @@ function getDeviceId(): string {
     safeSessionStorage.setItem('yesi_device_id', id);
   }
   return id;
-}
-
-async function getLocalLockout(username: string): Promise<LockoutRecord> {
-  try {
-    const key = `${LOCKOUT_PREF_PREFIX}${username.toLowerCase()}`;
-    const row = await db.preferences.where('key').equals(key).first();
-    if (!row?.value) return { count: 0, lockedUntil: 0 };
-    const parsed = JSON.parse(row.value) as LockoutRecord;
-    return {
-      count: Number(parsed.count || 0),
-      lockedUntil: Number(parsed.lockedUntil || 0),
-    };
-  } catch {
-    return { count: 0, lockedUntil: 0 };
-  }
-}
-
-async function saveLocalLockout(username: string, record: LockoutRecord): Promise<void> {
-  try {
-    const key = `${LOCKOUT_PREF_PREFIX}${username.toLowerCase()}`;
-    const existing = await db.preferences.where('key').equals(key).first();
-    const value = JSON.stringify(record);
-    if (existing?.id != null) {
-      await db.preferences.update(existing.id, { value, createdAt: new Date().toISOString() });
-    } else {
-      await db.preferences.add({ key, value, createdAt: new Date().toISOString() });
-    }
-  } catch {
-    // ignore
-  }
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -224,6 +210,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [pendingRotation, setPendingRotation] = useState<{ user: AuthUser; sessionToken: string | null } | null>(null);
   // v1.7 — Telegram second factor: credentials verified, session withheld until the bot code checks out.
   const [pendingOtp, setPendingOtp] = useState<{ user: AuthUser; sessionToken: string | null } | null>(null);
+  /** v3.1 — OTP-first login awaiting code verification (no password involved). */
+  const [pendingOtpLogin, setPendingOtpLogin] = useState<PendingOtpLogin | null>(null);
   const lastActivityRef = useRef<number>(Date.now());
   const userRef = useRef<AuthUser | null>(null);
 
@@ -464,6 +452,118 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return { ok: false, code: 'OTP_REQUIRED', message: send.message };
   }, [pendingOtp]);
 
+  // ─── v3.1 OTP-first login (identifier → code → session, no password) ──────
+  const requestOtpLogin = useCallback(async (identifier: string): Promise<OtpRequestOutcome> => {
+    const outcome = await requestLoginCode(identifier);
+    if (!outcome.ok) {
+      setLastAuthError(outcome.message);
+      return outcome;
+    }
+    setLastAuthError(null);
+    setPendingOtpLogin({
+      username: outcome.username,
+      channel: outcome.channel,
+      maskedDestination: outcome.maskedDestination,
+    });
+    await logAction(
+      'LOGIN_OTP_REQUESTED',
+      `One-time login code sent via ${outcome.channel} to ${outcome.maskedDestination} for ${outcome.username}`,
+      outcome.username,
+    );
+    return outcome;
+  }, []);
+
+  const buildOtpSessionUser = useCallback(
+    async (username: string, targetWh: string): Promise<AuthUser | null> => {
+      let found: User | null = null;
+      try {
+        const allUsers = await db.users.toArray();
+        found = allUsers.find((u) => u.username.toLowerCase() === username.toLowerCase()) ?? null;
+      } catch {
+        // IndexedDB unavailable — cannot mint an edge session
+      }
+      if (!found?.id) return null;
+      const allowedWarehouses =
+        found.role === 'admin'
+          ? Array.from(new Set([found.warehouseCode || targetWh, WMS_DEFAULT_WAREHOUSE, targetWh]))
+          : [found.warehouseCode || WMS_DEFAULT_WAREHOUSE];
+      return {
+        id: found.id,
+        username: found.username,
+        role: found.role,
+        displayName: found.displayName,
+        tenantCode: found.tenantCode || WMS_TENANT_CODE,
+        warehouseCode: found.warehouseCode || targetWh,
+        allowedWarehouses,
+        authMode: 'edge-otp',
+        mustChangePassword: Boolean(found.mustChangePassword),
+      };
+    },
+    [],
+  );
+
+  const verifyOtpLogin = useCallback(
+    async (code: string, warehouseCode?: string): Promise<LoginOutcome> => {
+      if (!pendingOtpLogin) {
+        return { ok: false, code: 'INVALID_CREDENTIALS', message: 'No pending code verification — request a code first.' };
+      }
+      const targetWh = (warehouseCode || WMS_DEFAULT_WAREHOUSE).trim().toUpperCase();
+      const result = await verifyLoginOtp(pendingOtpLogin.username, code);
+      if (!result.ok) {
+        setLastAuthError(result.message);
+        return { ok: false, code: 'INVALID_CREDENTIALS', message: result.message };
+      }
+      const sessionUser = await buildOtpSessionUser(pendingOtpLogin.username, targetWh);
+      if (!sessionUser) {
+        setPendingOtpLogin(null);
+        const msg = 'Code verified, but the operator registry is unavailable on this device.';
+        setLastAuthError(msg);
+        return { ok: false, code: 'INVALID_CREDENTIALS', message: msg };
+      }
+      setPendingOtpLogin(null);
+      await saveLocalLockoutState(sessionUser.username, { count: 0, lockedUntil: 0 });
+
+      if (sessionUser.mustChangePassword) {
+        setPendingRotation({ user: sessionUser, sessionToken: null });
+        await logAction(
+          'PASSWORD_ROTATION_REQUIRED',
+          `OTP-verified operator ${sessionUser.username} must rotate the first-run credential`,
+          sessionUser.displayName,
+        );
+        return {
+          ok: false,
+          code: 'PASSWORD_CHANGE_REQUIRED',
+          message: 'Code verified — this account must set a new password before floor access.',
+          mustChangePassword: true,
+          pendingUser: sessionUser,
+        };
+      }
+
+      await persistEncryptedSession(sessionUser, null);
+      await logAction('LOGIN_OTP_SUCCESS', `Operator ${sessionUser.username} signed in via ${pendingOtpLogin.channel} one-time code`, sessionUser.displayName);
+      return { ok: true, pendingUser: sessionUser };
+    },
+    [pendingOtpLogin, buildOtpSessionUser, persistEncryptedSession],
+  );
+
+  const resendOtpLogin = useCallback(async (): Promise<LoginOutcome> => {
+    if (!pendingOtpLogin) {
+      return { ok: false, code: 'INVALID_CREDENTIALS', message: 'No pending code verification — request a code first.' };
+    }
+    const send = await resendActiveLoginCode(pendingOtpLogin.username);
+    if (!send.ok) {
+      setLastAuthError(send.message);
+      return { ok: false, code: 'OTP_REQUIRED', message: send.message };
+    }
+    setPendingOtpLogin({
+      ...pendingOtpLogin,
+      channel: send.channel,
+      maskedDestination: send.maskedDestination,
+    });
+    setLastAuthError(null);
+    return { ok: false, code: 'OTP_REQUIRED', message: send.message };
+  }, [pendingOtpLogin]);
+
   const loginDetailed = useCallback(
     async (username: string, password: string, requestedWarehouse?: string): Promise<LoginOutcome> => {
       const cleanUser = username.trim();
@@ -477,7 +577,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       // Check durable local lockout state first (prevents brute-force across reloads)
-      const localLock = await getLocalLockout(cleanUser);
+      const localLock = await getLocalLockoutState(cleanUser);
       if (localLock.lockedUntil > Date.now()) {
         const minsLeft = Math.max(1, Math.ceil((localLock.lockedUntil - Date.now()) / 60_000));
         const msg = `Account temporarily locked due to failed login attempts. Try again in ${minsLeft} min.`;
@@ -509,7 +609,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 const lockUntilMs = data.locked_until
                   ? new Date(data.locked_until).getTime()
                   : Date.now() + 5 * 60_000;
-                await saveLocalLockout(cleanUser, { count: MAX_FAILED_ATTEMPTS, lockedUntil: lockUntilMs });
+                await saveLocalLockoutState(cleanUser, { count: MAX_FAILED_ATTEMPTS, lockedUntil: lockUntilMs });
               }
               const msg = data.error || 'Invalid credentials.';
               setLastAuthError(msg);
@@ -578,7 +678,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 passwordChangedAt: u.passwordChangedAt ?? null,
               };
 
-              await saveLocalLockout(cleanUser, { count: 0, lockedUntil: 0 });
+              await saveLocalLockoutState(cleanUser, { count: 0, lockedUntil: 0 });
 
               // A flagged credential authenticates but is NOT promoted to a live
               // session: the operator must rotate it first. The verified session
@@ -648,7 +748,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             authMode: 'edge-pbkdf2',
             mustChangePassword: Boolean(found.mustChangePassword),
           };
-          await saveLocalLockout(cleanUser, { count: 0, lockedUntil: 0 });
+          await saveLocalLockoutState(cleanUser, { count: 0, lockedUntil: 0 });
 
           if (sessionUser.mustChangePassword) {
             setPendingRotation({ user: sessionUser, sessionToken: null });
@@ -680,7 +780,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         nextCount >= MAX_FAILED_ATTEMPTS
           ? Date.now() + Math.min(60, 5 * (nextCount - MAX_FAILED_ATTEMPTS + 1)) * 60_000
           : 0;
-      await saveLocalLockout(cleanUser, { count: nextCount, lockedUntil });
+      await saveLocalLockoutState(cleanUser, { count: nextCount, lockedUntil });
       await logAction('LOGIN_FAILED', `Failed login attempt #${nextCount} for ${cleanUser}`, cleanUser);
 
       const remaining = Math.max(0, MAX_FAILED_ATTEMPTS - nextCount);
@@ -1005,6 +1105,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       verifyTelegramOtp,
       resendTelegramOtp,
       pendingOtpUser: pendingOtp?.user ?? null,
+      requestOtpLogin,
+      verifyOtpLogin,
+      resendOtpLogin,
+      pendingOtpLogin,
       isAdmin: user?.role === 'admin',
       isSupervisor: user?.role === 'admin' || user?.role === 'supervisor',
       can,
@@ -1031,6 +1135,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       rotatePassword,
       verifyTelegramOtp,
       resendTelegramOtp,
+      requestOtpLogin,
+      verifyOtpLogin,
+      resendOtpLogin,
+      pendingOtpLogin,
     ]
   );
 

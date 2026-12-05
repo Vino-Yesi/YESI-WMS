@@ -154,6 +154,9 @@ export interface User {
   mustChangePassword?: boolean;
   passwordChangedAt?: string | null;
   createdBy?: string | null;
+  // v3.1 OTP-first login: delivery channels resolvable from the sign-in identifier
+  email?: string | null;
+  phone?: string | null;
 }
 
 export interface InventoryMovement {
@@ -827,6 +830,10 @@ export interface OtpChallengeRow {
   consumedAt: string | null;
   /** last send outcome for UI diagnostics ('sent' | 'send_failed') */
   lastSendStatus: string;
+  /** v3.1 — delivery channel of the active challenge (last-issued wins) */
+  channel?: 'telegram' | 'email';
+  /** masked destination hint for the login screen (never the raw address) */
+  destination?: string;
 }
 
 /** Sellable units of one balance row (mirrors the SQL generated column). */
@@ -1476,10 +1483,10 @@ export async function seedDatabase(): Promise<{ demoSeeded: boolean; users: numb
       hashPasswordLocal('supervisor-demo-2026'),
     ]);
     await db.users.bulkAdd([
-      { username: 'admin', password: adminHash, role: 'admin', displayName: 'Administrator', createdAt: now, skillLevel: 5, mustChangePassword: true },
-      { username: 'VINOVJ', password: vinoHash, role: 'admin', displayName: 'Vino VJ', createdAt: now, skillLevel: 5, mustChangePassword: true },
-      { username: 'operator', password: opHash, role: 'operator', displayName: 'Floor Operator', createdAt: now, skillLevel: 3, mustChangePassword: true },
-      { username: 'supervisor', password: supHash, role: 'supervisor', displayName: 'Shift Supervisor', createdAt: now, skillLevel: 4, mustChangePassword: true },
+      { username: 'admin', password: adminHash, role: 'admin', displayName: 'Administrator', createdAt: now, skillLevel: 5, mustChangePassword: true, email: 'admin@yesi.demo' },
+      { username: 'VINOVJ', password: vinoHash, role: 'admin', displayName: 'Vino VJ', createdAt: now, skillLevel: 5, mustChangePassword: true, email: 'vino@yesi.demo' },
+      { username: 'operator', password: opHash, role: 'operator', displayName: 'Floor Operator', createdAt: now, skillLevel: 3, mustChangePassword: true, email: 'operator@yesi.demo' },
+      { username: 'supervisor', password: supHash, role: 'supervisor', displayName: 'Shift Supervisor', createdAt: now, skillLevel: 4, mustChangePassword: true, email: 'supervisor@yesi.demo' },
     ] as User[]);
   }
 

@@ -1,96 +1,226 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth, type BootstrapStatus } from '@/lib/auth';
 import { validatePasswordStrength } from '@/lib/db';
 import { WMS_DEFAULT_WAREHOUSE, WMS_TENANT_CODE } from '@/lib/supabase';
 import { listCloudWarehouses } from '@/lib/supabaseSync';
-import { Eye, EyeOff, Hexagon, Sparkles, Shield, Zap, Package, KeyRound, UserPlus, Send, ShieldCheck } from 'lucide-react';
+import { YesiLogo, YesiWordmark } from '@/components/YesiLogo';
+import { channelLabel, classifyIdentifier } from '@/lib/otpChannels';
+import { Eye, EyeOff, Send, Mail, Phone, KeyRound, UserPlus, ShieldCheck, ArrowLeft, AtSign } from 'lucide-react';
 import { Navigate, useNavigate } from 'react-router-dom';
 
-function Starfield() {
-  const stars = useMemo(
-    () =>
-      Array.from({ length: 60 }, (_, i) => ({
-        id: i,
-        x: ((i * 37) % 97) + 1.5,
-        y: ((i * 53) % 95) + 2,
-        r: ((i % 5) * 0.3) + 0.5,
-        d: (i % 4) + 2.5,
-        delay: (i % 7) * 0.6,
-        o: ((i % 5) * 0.1) + 0.25,
-      })),
-    []
+// ─── backdrop recreating the reference art ──────────────────────────────────
+
+function CircuitCorners() {
+  return (
+    <>
+      <svg className="absolute top-0 right-0 w-[240px] h-[240px] opacity-[0.16]" viewBox="0 0 240 240" fill="none" aria-hidden>
+        <g stroke="#7f9cc9" strokeWidth="1">
+          <path d="M240 30h-60v40h-40" />
+          <path d="M240 90h-30v50h-50v40" />
+          <path d="M170 0v40h40" />
+          <path d="M200 140h40" />
+        </g>
+        <g fill="#9db6dd">
+          <circle cx="140" cy="70" r="2.5" />
+          <circle cx="160" cy="140" r="2.5" />
+          <circle cx="210" cy="40" r="2.5" />
+          <circle cx="200" cy="180" r="2.5" />
+        </g>
+        <path d="M240 200l-40-40" stroke="#7f9cc9" strokeWidth="1" />
+      </svg>
+      <svg className="absolute bottom-0 left-0 w-[240px] h-[240px] opacity-[0.14]" viewBox="0 0 240 240" fill="none" aria-hidden>
+        <g stroke="#7f9cc9" strokeWidth="1">
+          <path d="M0 210h70v-45h45" />
+          <path d="M0 150h35v-50h50" />
+          <path d="M70 240v-40h-40" />
+          <path d="M120 240v-30" />
+        </g>
+        <g fill="#9db6dd">
+          <circle cx="115" cy="165" r="2.5" />
+          <circle cx="85" cy="100" r="2.5" />
+          <circle cx="30" cy="200" r="2.5" />
+          <circle cx="120" cy="205" r="2.5" />
+        </g>
+        <path d="M40 240l40-40" stroke="#7f9cc9" strokeWidth="1" />
+      </svg>
+    </>
   );
+}
+
+function ReferenceBackdrop() {
+  const streaks = useMemo(
+    () => [
+      { top: '12%', left: '-12%', w: '70%', o: 0.05, d: 16 },
+      { top: '38%', left: '30%', w: '80%', o: 0.07, d: 20 },
+      { top: '70%', left: '-6%', w: '64%', o: 0.045, d: 14 },
+    ],
+    [],
+  );
+  return (
+    <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden>
+      {/* base — the reference's deep slate */}
+      <div
+        className="absolute inset-0"
+        style={{ background: 'linear-gradient(158deg, #232c40 0%, #1b2233 42%, #12182a 100%)' }}
+      />
+      {/* diagonal light streaks */}
+      {streaks.map((s, i) => (
+        <motion.div
+          key={i}
+          className="absolute h-40 -rotate-[24deg]"
+          style={{
+            top: s.top,
+            left: s.left,
+            width: s.w,
+            background: `linear-gradient(90deg, transparent, rgba(186,205,240,${s.o}) 45%, rgba(139,92,246,${s.o * 0.8}) 60%, transparent)`,
+          }}
+          animate={{ x: [0, 34, 0], opacity: [0.75, 1, 0.75] }}
+          transition={{ duration: s.d, repeat: Infinity, ease: 'easeInOut' }}
+        />
+      ))}
+      {/* purple glow — top centre-left */}
+      <div
+        className="absolute -top-24 left-[8%] w-[30rem] h-[30rem] rounded-full blur-3xl"
+        style={{ background: 'radial-gradient(circle, rgba(124,58,237,0.30) 0%, transparent 68%)' }}
+      />
+      {/* blue glow — bottom right */}
+      <div
+        className="absolute bottom-[-6rem] right-[-4rem] w-[26rem] h-[26rem] rounded-full blur-3xl"
+        style={{ background: 'radial-gradient(circle, rgba(37,99,235,0.22) 0%, transparent 70%)' }}
+      />
+      <CircuitCorners />
+      {/* vignette */}
+      <div
+        className="absolute inset-0"
+        style={{ background: 'radial-gradient(ellipse at 50% 42%, transparent 0%, rgba(9,12,20,0.55) 78%)' }}
+      />
+    </div>
+  );
+}
+
+// ─── segmented one-time-code input ──────────────────────────────────────────
+
+function OtpBoxes({
+  value,
+  onChange,
+  disabled,
+  autoFocus = false,
+  ariaLabel = 'One-time code',
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  disabled?: boolean;
+  autoFocus?: boolean;
+  ariaLabel?: string;
+}) {
+  const refs = useRef<Array<HTMLInputElement | null>>([]);
+  const digits = useMemo(() => {
+    const arr = Array.from({ length: 6 }, (_, i) => value[i] ?? '');
+    return arr;
+  }, [value]);
+
+  const commit = (index: number, digit: string) => {
+    const chars = digits.slice();
+    chars[index] = digit;
+    onChange(chars.join('').slice(0, 6));
+    if (digit && index < 5) refs.current[index + 1]?.focus();
+  };
 
   return (
-    <div className="absolute inset-0 overflow-hidden pointer-events-none">
-      {stars.map((s) => (
-        <motion.span
-          key={s.id}
-          className="absolute rounded-full bg-white"
-          style={{
-            left: `${s.x}%`,
-            top: `${s.y}%`,
-            width: s.r,
-            height: s.r,
-            opacity: s.o,
+    <div className="flex justify-between gap-2" role="group" aria-label={ariaLabel}>
+      {digits.map((d, i) => (
+        <input
+          key={i}
+          ref={(el) => {
+            refs.current[i] = el;
           }}
-          animate={{ opacity: [s.o * 0.3, s.o, s.o * 0.3], scale: [1, 1.4, 1] }}
-          transition={{ duration: s.d, delay: s.delay, repeat: Infinity, ease: 'easeInOut' }}
+          type="text"
+          inputMode="numeric"
+          autoComplete={i === 0 ? 'one-time-code' : 'off'}
+          maxLength={1}
+          disabled={disabled}
+          autoFocus={autoFocus && i === 0}
+          value={d}
+          aria-label={`${ariaLabel} digit ${i + 1}`}
+          onChange={(e) => {
+            const raw = e.target.value.replace(/\D/g, '');
+            if (!raw) {
+              commit(i, '');
+              return;
+            }
+            if (raw.length > 1) {
+              // multi-char insertion (paste, autofill or IME composition) —
+              // distribute the chunk across the boxes from this one onward
+              const chars = digits.slice();
+              for (let k = 0; k < raw.length && i + k < 6; k++) chars[i + k] = raw[k];
+              onChange(chars.join('').slice(0, 6));
+              refs.current[Math.min(5, i + raw.length)]?.focus();
+              return;
+            }
+            // typing over a filled box replaces it with the last keystroke
+            commit(i, raw);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Backspace' && !digits[i] && i > 0) {
+              refs.current[i - 1]?.focus();
+              const chars = digits.slice();
+              chars[i - 1] = '';
+              onChange(chars.join(''));
+            }
+          }}
+          onPaste={(e) => {
+            e.preventDefault();
+            const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+            if (pasted) {
+              onChange(pasted);
+              refs.current[Math.min(5, pasted.length - 1)]?.focus();
+            }
+          }}
+          className="h-[52px] w-full min-w-0 rounded-[10px] bg-[#0e1523]/80 border border-[#394a6b]/70 text-center text-xl font-bold text-white placeholder:text-white/20 focus:outline-none focus:border-[#2f7ff7] focus:ring-1 focus:ring-[#2f7ff7]/40 transition-colors font-mono"
         />
       ))}
     </div>
   );
 }
 
-function AuroraOrbs() {
-  return (
-    <div className="absolute inset-0 overflow-hidden pointer-events-none">
-      <motion.div
-        className="absolute -top-32 -left-32 w-[28rem] h-[28rem] rounded-full blur-3xl"
-        style={{ background: 'radial-gradient(circle, rgba(56,189,248,0.22) 0%, transparent 70%)' }}
-        animate={{ x: [0, 40, 0], y: [0, 30, 0] }}
-        transition={{ duration: 18, repeat: Infinity, ease: 'easeInOut' }}
-      />
-      <motion.div
-        className="absolute top-1/3 -right-24 w-[24rem] h-[24rem] rounded-full blur-3xl"
-        style={{ background: 'radial-gradient(circle, rgba(139,92,246,0.2) 0%, transparent 70%)' }}
-        animate={{ x: [0, -30, 0], y: [0, 50, 0] }}
-        transition={{ duration: 22, repeat: Infinity, ease: 'easeInOut' }}
-      />
-      <motion.div
-        className="absolute -bottom-24 left-1/3 w-[22rem] h-[22rem] rounded-full blur-3xl"
-        style={{ background: 'radial-gradient(circle, rgba(16,185,129,0.12) 0%, transparent 70%)' }}
-        animate={{ scale: [1, 1.15, 1] }}
-        transition={{ duration: 14, repeat: Infinity, ease: 'easeInOut' }}
-      />
-    </div>
-  );
-}
+// ─── channel detection icon for the identifier field ────────────────────────
 
-function GridOverlay() {
-  return (
-    <div
-      className="absolute inset-0 pointer-events-none opacity-[0.07]"
-      style={{
-        backgroundImage:
-          'linear-gradient(rgba(255,255,255,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.5) 1px, transparent 1px)',
-        backgroundSize: '48px 48px',
-        maskImage: 'radial-gradient(ellipse at center, black 20%, transparent 75%)',
-        WebkitMaskImage: 'radial-gradient(ellipse at center, black 20%, transparent 75%)',
-      }}
-    />
-  );
+function IdentifierIcon({ value }: { value: string }) {
+  const classified = classifyIdentifier(value);
+  if (!value.trim()) return null;
+  if (classified.kind === 'email') return <Mail className="w-4 h-4 text-[#5ea1ff]" />;
+  if (classified.kind === 'phone') return <Phone className="w-4 h-4 text-[#5ea1ff]" />;
+  if (classified.kind === 'telegram') return <Send className="w-4 h-4 text-[#5ea1ff]" />;
+  return <AtSign className="w-4 h-4 text-[#5ea1ff]/60" />;
 }
 
 const FEATURES = [
-  { icon: Package, label: 'Instant fulfill' },
-  { icon: Shield, label: 'Scan audit' },
-  { icon: Zap, label: 'Neural ops' },
-  { icon: Sparkles, label: 'Adaptation' },
+  { icon: Mail, label: 'Instant fulfill' },
+  { icon: ShieldCheck, label: 'Scan audit' },
+  { icon: Send, label: 'Neural ops' },
+  { icon: KeyRound, label: 'Adaptation' },
 ];
 
-type LoginMode = 'signin' | 'bootstrap' | 'rotate' | 'otp';
+type LoginMode = 'identifier' | 'code' | 'password' | 'twofactor' | 'bootstrap' | 'rotate';
+
+const BLUE_BUTTON =
+  'relative w-full py-3.5 rounded-[10px] font-bold text-[13px] uppercase tracking-[0.14em] text-white overflow-hidden disabled:opacity-45 disabled:cursor-not-allowed';
+const BLUE_BUTTON_STYLE = {
+  background: 'linear-gradient(180deg, #3b8bff 0%, #1f7cf6 55%, #156ae0 100%)',
+  boxShadow: '0 10px 26px rgba(31,124,246,0.35), inset 0 1px 0 rgba(255,255,255,0.25)',
+};
+
+const FIELD_CLASS =
+  'w-full rounded-[10px] bg-[#0e1523]/85 border border-[#394a6b]/70 px-4 py-3 text-[15px] text-white placeholder:text-[#8ea0bf]/70 focus:outline-none focus:border-[#2f7ff7] focus:ring-1 focus:ring-[#2f7ff7]/40 transition-colors';
+
+function FieldLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <label className="block text-[10px] uppercase tracking-[0.18em] text-white/40 font-medium ml-0.5 mb-1.5">
+      {children}
+    </label>
+  );
+}
 
 export default function Login() {
   const {
@@ -102,20 +232,30 @@ export default function Login() {
     rotatePassword,
     verifyTelegramOtp,
     resendTelegramOtp,
+    requestOtpLogin,
+    verifyOtpLogin,
+    resendOtpLogin,
+    pendingOtpLogin,
+    pendingOtpUser,
   } = useAuth();
   const navigate = useNavigate();
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [warehouseCode, setWarehouseCode] = useState(WMS_DEFAULT_WAREHOUSE);
-  const [showPassword, setShowPassword] = useState(false);
+
+  const [mode, setMode] = useState<LoginMode>('identifier');
+  const [identifier, setIdentifier] = useState('');
+  const [code, setCode] = useState('');
+  const [devCode, setDevCode] = useState('');
+  const [resendIn, setResendIn] = useState(0);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [loading, setLoading] = useState(false);
   const [shake, setShake] = useState(false);
-  const [focusField, setFocusField] = useState<'user' | 'pass' | null>(null);
+  const [codeHint, setCodeHint] = useState('');
 
-  // First-run / forced-rotation state
-  const [mode, setMode] = useState<LoginMode>('signin');
+  // password / bootstrap / rotate state (preserved v1.7 flows)
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [warehouseCode, setWarehouseCode] = useState(WMS_DEFAULT_WAREHOUSE);
   const [bootstrapStatus, setBootstrapStatus] = useState<BootstrapStatus | null>(null);
   const [warehouses, setWarehouses] = useState<Array<{ code: string; name: string }>>([]);
   const [displayName, setDisplayName] = useState('');
@@ -123,9 +263,6 @@ export default function Login() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [rotateUser, setRotateUser] = useState('');
-  const [otpCode, setOtpCode] = useState('');
-  const [otpHint, setOtpHint] = useState('');
-  const [resendIn, setResendIn] = useState(0);
 
   const otpTickerActive = resendIn > 0;
   useEffect(() => {
@@ -140,7 +277,7 @@ export default function Login() {
       const status = await getBootstrapStatus();
       if (cancelled) return;
       setBootstrapStatus(status);
-      if (status.bootstrap_required) setMode('bootstrap');
+      setMode((m) => (m === 'identifier' && status.bootstrap_required ? 'bootstrap' : m));
 
       const cloud = await listCloudWarehouses();
       if (cancelled) return;
@@ -154,12 +291,12 @@ export default function Login() {
   }, [getBootstrapStatus]);
 
   useEffect(() => {
-    if (mustChangePassword && mode === 'signin') {
+    if (mustChangePassword && (mode === 'password' || mode === 'identifier')) {
       setMode('rotate');
-      setRotateUser(username.trim());
+      setRotateUser(username.trim() || pendingOtpLogin?.username || '');
       setCurrentPassword(password);
     }
-  }, [mustChangePassword, mode, username, password]);
+  }, [mustChangePassword, mode, username, password, pendingOtpLogin]);
 
   const fail = useCallback((message: string) => {
     setError(message);
@@ -167,20 +304,108 @@ export default function Login() {
     setTimeout(() => setShake(false), 500);
   }, []);
 
+  const resetFeedback = () => {
+    setError('');
+    setNotice('');
+  };
+
   if (user) {
     return <Navigate to="/" replace />;
   }
 
-  const passwordIssue =
-    password.length > 0 ? (() => {
-      const check = validatePasswordStrength(password, username.trim());
-      return check.ok ? '' : check.error;
-    })() : '';
+  // ─── OTP-first handlers ────────────────────────────────────────────────────
+
+  const handleGetCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    resetFeedback();
+    if (!identifier.trim()) {
+      fail('Enter your e-mail, Telegram handle, phone number or username.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const outcome = await requestOtpLogin(identifier.trim());
+      if (outcome.ok) {
+        setCodeHint(outcome.message);
+        setDevCode(outcome.devCode ?? '');
+        setCode('');
+        setMode('code');
+        setResendIn(30);
+      } else {
+        fail(outcome.message);
+      }
+    } catch {
+      fail('Could not request a code. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleVerifyCode = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    resetFeedback();
+    if (code.length !== 6) {
+      fail('Enter the 6-digit code.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const outcome = await verifyOtpLogin(code, warehouseCode);
+      if (outcome.ok) {
+        navigate('/', { replace: true });
+        return;
+      }
+      if (outcome.code === 'PASSWORD_CHANGE_REQUIRED') {
+        setRotateUser(outcome.pendingUser?.username || pendingOtpLogin?.username || identifier.trim());
+        setCurrentPassword('');
+        setPassword('');
+        setConfirmPassword('');
+        setNotice(outcome.message || 'Code verified — set a new password to continue.');
+        setMode('rotate');
+        return;
+      }
+      setCode('');
+      fail(outcome.message || 'Verification failed.');
+    } catch {
+      fail('Verification failed. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendCode = async () => {
+    if (resendIn > 0 || loading) return;
+    resetFeedback();
+    setLoading(true);
+    try {
+      const outcome = await resendOtpLogin();
+      if (outcome.code === 'OTP_REQUIRED') {
+        setCodeHint(outcome.message || 'A new code was sent.');
+        setResendIn(30);
+        setDevCode('');
+      } else {
+        fail(outcome.message || 'Could not resend.');
+      }
+    } catch {
+      fail('Could not resend — try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const backToIdentifier = () => {
+    setMode('identifier');
+    setCode('');
+    setCodeHint('');
+    setDevCode('');
+    resetFeedback();
+  };
+
+  // ─── password path (preserved v1.7 semantics incl. Telegram 2FA hold) ─────
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
-    setNotice('');
+    resetFeedback();
     setLoading(true);
     try {
       const outcome = await loginDetailed(username.trim(), password, warehouseCode);
@@ -195,9 +420,10 @@ export default function Login() {
           return;
         }
         if (outcome.code === 'OTP_REQUIRED') {
-          setMode('otp');
-          setOtpCode('');
-          setOtpHint(outcome.message || 'A one-time code was sent to your Telegram.');
+          setMode('twofactor');
+          setCode('');
+          setCodeHint(outcome.message || 'A one-time code was sent to your Telegram.');
+          setDevCode('');
           setResendIn(30);
           setPassword('');
           return;
@@ -213,17 +439,16 @@ export default function Login() {
     }
   };
 
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setNotice('');
+  const handleVerifyTwofactor = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    resetFeedback();
     setLoading(true);
     try {
-      const outcome = await verifyTelegramOtp(otpCode.trim());
+      const outcome = await verifyTelegramOtp(code);
       if (outcome.ok) {
         navigate('/', { replace: true });
       } else {
-        setOtpCode('');
+        setCode('');
         setError(outcome.message || 'Verification failed.');
         setShake(true);
         setTimeout(() => setShake(false), 500);
@@ -235,13 +460,13 @@ export default function Login() {
     }
   };
 
-  const handleResendOtp = async () => {
+  const handleResendTwofactor = async () => {
     if (resendIn > 0 || loading) return;
-    setError('');
+    resetFeedback();
     setLoading(true);
     try {
       const outcome = await resendTelegramOtp();
-      setOtpHint(outcome.message || 'A new code was sent.');
+      setCodeHint(outcome.message || 'A new code was sent.');
       setResendIn(30);
     } catch {
       setError('Could not resend — try again.');
@@ -250,18 +475,11 @@ export default function Login() {
     }
   };
 
-  const handleBackToSignIn = () => {
-    setMode('signin');
-    setOtpCode('');
-    setOtpHint('');
-    setError('');
-    setNotice('');
-  };
+  // ─── bootstrap / rotate (preserved) ────────────────────────────────────────
 
   const handleBootstrap = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
-    setNotice('');
+    resetFeedback();
     if (password !== confirmPassword) {
       fail('Passwords do not match.');
       return;
@@ -294,8 +512,7 @@ export default function Login() {
 
   const handleRotate = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
-    setNotice('');
+    resetFeedback();
     if (password !== confirmPassword) {
       fail('New passwords do not match.');
       return;
@@ -309,15 +526,16 @@ export default function Login() {
     try {
       const result = await rotatePassword({
         username: rotateUser.trim() || username.trim(),
-        currentPassword: currentPassword || password,
+        currentPassword: currentPassword,
         newPassword: password,
       });
       if (result.ok) {
-        setMode('signin');
+        setMode('identifier');
         setPassword('');
         setConfirmPassword('');
         setCurrentPassword('');
-        setNotice(`${result.message}. Sign in with the new credential.`);
+        setIdentifier(rotateUser.trim() || username.trim());
+        setNotice(`${result.message} Sign in with the new credential.`);
       } else {
         fail(result.message);
       }
@@ -328,367 +546,241 @@ export default function Login() {
     }
   };
 
-  return (
-    <div className="relative min-h-[100dvh] w-full overflow-hidden bg-black text-white">
-      {/* Backdrop */}
-      <div className="absolute inset-0 bg-[#030308]" />
-      <AuroraOrbs />
-      <GridOverlay />
-      <Starfield />
-      {/* Vignette */}
-      <div
-        className="absolute inset-0 pointer-events-none"
-        style={{
-          background:
-            'radial-gradient(ellipse at 70% 40%, transparent 0%, rgba(0,0,0,0.55) 70%), linear-gradient(180deg, transparent 50%, rgba(0,0,0,0.7) 100%)',
-        }}
-      />
+  const passwordIssue =
+    password.length > 0
+      ? (() => {
+          const check = validatePasswordStrength(password, username.trim() || rotateUser.trim());
+          return check.ok ? '' : check.error;
+        })()
+      : '';
 
-      {/* Brand — bottom left */}
+  const heading =
+    mode === 'bootstrap'
+      ? 'First-Run Setup'
+      : mode === 'rotate'
+        ? 'Credential Rotation'
+        : mode === 'code'
+          ? 'Enter code'
+          : mode === 'twofactor'
+            ? 'Two-Factor Check'
+            : mode === 'password'
+              ? 'Log in'
+              : 'Log in';
+
+  const isCodeEntry = mode === 'code' || mode === 'twofactor';
+
+  return (
+    <div className="relative min-h-[100dvh] w-full overflow-hidden text-white">
+      <ReferenceBackdrop />
+
+      {/* feature chips — reference's top row */}
       <motion.div
-        initial={{ opacity: 0, y: 12 }}
+        initial={{ opacity: 0, y: -8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.3, duration: 0.6 }}
-        className="absolute bottom-8 left-8 z-10 hidden sm:block max-w-sm"
+        transition={{ delay: 0.15, duration: 0.5 }}
+        className="absolute top-5 left-1/2 -translate-x-1/2 z-10 flex gap-2"
       >
-        <div className="flex items-center gap-3 mb-3">
+        {FEATURES.map((f) => (
           <div
-            className="w-11 h-11 rounded-2xl flex items-center justify-center"
-            style={{
-              background: 'linear-gradient(135deg, #38bdf8 0%, #6366f1 100%)',
-              boxShadow: '0 0 32px rgba(56,189,248,0.35)',
-            }}
+            key={f.label}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-white/10 bg-white/[0.04] backdrop-blur-sm text-[10px] text-white/55"
           >
-            <Hexagon className="w-6 h-6 text-white" strokeWidth={2.2} />
+            <f.icon className="w-3 h-3 text-[#5ea1ff]" />
+            {f.label}
           </div>
-          <div>
-            <div className="text-lg font-bold tracking-tight">Yesi-WMS Lite</div>
-            <div className="text-[10px] uppercase tracking-[0.2em] text-white/40">Warehouse Management</div>
-          </div>
-        </div>
-        <p className="text-xs text-white/45 leading-relaxed">
-          Instant posting, scan validation, adaptation &amp; neural ops — offline-first fulfillment for the floor.
-        </p>
-        <div className="flex flex-wrap gap-2 mt-4">
-          {FEATURES.map((f, i) => (
-            <motion.div
-              key={f.label}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.5 + i * 0.1 }}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-white/10 bg-white/[0.03] text-[10px] text-white/60"
-            >
-              <f.icon className="w-3 h-3 text-sky-400" />
-              {f.label}
-            </motion.div>
-          ))}
-        </div>
+        ))}
       </motion.div>
 
-      {/* Login card */}
-      <div className="relative z-10 flex min-h-[100dvh] items-center justify-center p-4 sm:justify-end sm:pr-[8%] lg:pr-[12%]">
+      {/* centre column */}
+      <div className="relative z-10 flex min-h-[100dvh] flex-col items-center justify-center px-4 py-14">
         <motion.div
-          initial={{ opacity: 0, y: 24, scale: 0.96 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
+          initial={{ opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-          className="w-full max-w-[400px]"
+          className="w-full max-w-[400px] flex flex-col items-center"
         >
+          {/* brand */}
+          <YesiLogo size={116} />
+          <YesiWordmark className="text-[42px] leading-tight mt-2" />
+
+          {/* glass card */}
           <motion.div
             animate={shake ? { x: [0, -10, 10, -8, 8, 0] } : { x: 0 }}
             transition={{ duration: 0.45 }}
-            className="relative rounded-3xl p-px"
+            className="w-full mt-7 rounded-[20px] border border-white/[0.13] backdrop-blur-xl px-6 py-7 sm:px-7"
             style={{
-              background:
-                focusField
-                  ? 'linear-gradient(135deg, rgba(56,189,248,0.55), rgba(139,92,246,0.35), rgba(56,189,248,0.2))'
-                  : 'linear-gradient(135deg, rgba(255,255,255,0.14), rgba(255,255,255,0.04), rgba(255,255,255,0.1))',
-              boxShadow: focusField
-                ? '0 0 60px rgba(56,189,248,0.15), 0 24px 48px rgba(0,0,0,0.5)'
-                : '0 24px 48px rgba(0,0,0,0.45)',
+              background: 'linear-gradient(168deg, rgba(38,48,68,0.62) 0%, rgba(26,33,50,0.66) 100%)',
+              boxShadow: '0 24px 48px rgba(5,8,16,0.5), inset 0 1px 0 rgba(255,255,255,0.08)',
             }}
           >
-            <div
-              className="rounded-[23px] px-7 py-8 sm:px-8 sm:py-9 backdrop-blur-2xl"
-              style={{
-                background:
-                  'linear-gradient(165deg, rgba(18,18,24,0.92) 0%, rgba(8,8,12,0.96) 100%)',
-              }}
-            >
-              {/* Logo mark */}
-              <div className="flex flex-col items-center mb-7">
-                <motion.div
-                  className="relative mb-4"
-                  animate={{ rotate: [0, 4, -4, 0] }}
-                  transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
-                >
-                  <div
-                    className="absolute inset-0 rounded-2xl blur-xl opacity-60"
-                    style={{ background: 'linear-gradient(135deg, #38bdf8, #8b5cf6)' }}
-                  />
-                  <div
-                    className="relative w-14 h-14 rounded-2xl flex items-center justify-center"
-                    style={{
-                      background: 'linear-gradient(145deg, #38bdf8 0%, #3b82f6 50%, #6366f1 100%)',
-                      boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.35)',
-                    }}
-                  >
-                    <Hexagon className="w-7 h-7 text-white drop-shadow" strokeWidth={2.25} />
-                  </div>
-                </motion.div>
-                <h1 className="text-xl font-semibold tracking-tight">
-                  {mode === 'bootstrap' ? 'First-Run Setup' : mode === 'rotate' ? 'Credential Rotation' : mode === 'otp' ? 'Two-Factor Verification' : 'Yesi-WMS Lite'}
-                </h1>
-                <p className="text-xs text-white/40 mt-1 flex items-center gap-1.5 text-center">
-                  {mode === 'bootstrap' ? (
-                    <UserPlus className="w-3 h-3 text-emerald-400/80 shrink-0" />
-                  ) : mode === 'rotate' ? (
-                    <KeyRound className="w-3 h-3 text-amber-400/80 shrink-0" />
-                  ) : mode === 'otp' ? (
-                    <Send className="w-3 h-3 text-sky-400/80 shrink-0" />
-                  ) : (
-                    <Sparkles className="w-3 h-3 text-sky-400/80 shrink-0" />
-                  )}
-                  <span>
-                    {mode === 'bootstrap'
-                      ? `Create the first administrator for ${WMS_TENANT_CODE}`
-                      : mode === 'rotate'
-                        ? 'This account must set a new password before floor access'
-                        : mode === 'otp'
-                          ? 'Your password checked out — confirm the bot code'
-                          : 'Sign in to your warehouse floor'}
-                  </span>
-                </p>
-              </div>
+            <h1 className="text-[26px] font-semibold tracking-tight text-white mb-5">{heading}</h1>
 
-              {mode === 'otp' ? (
-              <form onSubmit={handleVerifyOtp} className="space-y-4">
-                <div className="flex items-start gap-3 rounded-xl bg-sky-400/[0.07] border border-sky-400/20 px-4 py-3">
-                  <Send className="w-4 h-4 text-sky-300 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-xs text-sky-100/90 font-medium">Telegram one-time code required</p>
-                    <p className="text-[11px] text-white/50 mt-0.5">{otpHint || 'Check your Telegram chat for the 6-digit code.'}</p>
-                  </div>
-                </div>
-                <div>
-                  <label className="text-[10px] uppercase tracking-[0.18em] text-white/35 font-medium ml-0.5">
-                    One-time code
-                  </label>
+            {mode === 'identifier' && (
+              <form onSubmit={handleGetCode} className="space-y-4">
+                <div className="relative">
                   <input
                     type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
+                    autoComplete="username"
                     autoFocus
-                    value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                    onFocus={() => setFocusField('user')}
-                    onBlur={() => setFocusField(null)}
-                    placeholder="••••••"
-                    className={`mt-1.5 w-full rounded-xl bg-white/[0.04] border border-white/[0.08] px-4 py-3 text-center text-2xl tracking-[0.5em] text-white placeholder:text-white/20 focus:outline-none focus:border-sky-400/40 transition-colors font-mono ${
-                      focusField === 'user' ? 'ring-1 ring-sky-400/40' : ''
-                    }`}
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder="Email, Telegram or phone number"
+                    aria-label="Email, Telegram or phone number"
+                    className={`${FIELD_CLASS} pr-10`}
                   />
-                  <p className="text-[10px] text-white/30 mt-1 ml-0.5">
-                    6 digits · sent by the YESI-WMS bot · valid 5 minutes
-                  </p>
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2">
+                    <IdentifierIcon value={identifier} />
+                  </div>
                 </div>
 
-                <motion.button
-                  type="submit"
-                  disabled={loading || otpCode.length !== 6}
-                  whileHover={{ scale: loading ? 1 : 1.015 }}
-                  whileTap={{ scale: 0.98 }}
-                  className="group relative w-full py-3.5 rounded-xl font-semibold text-sm text-white overflow-hidden disabled:opacity-40 disabled:cursor-not-allowed mt-1"
-                  style={{
-                    background: 'linear-gradient(135deg, #38bdf8 0%, #3b82f6 45%, #6366f1 100%)',
-                    boxShadow: '0 8px 28px rgba(56,189,248,0.28), inset 0 1px 0 rgba(255,255,255,0.2)',
-                  }}
-                >
+                <motion.button type="submit" disabled={loading} whileHover={{ scale: loading ? 1 : 1.012 }} whileTap={{ scale: 0.985 }} className={BLUE_BUTTON} style={BLUE_BUTTON_STYLE}>
                   <span className="relative flex items-center justify-center gap-2">
                     {loading ? (
                       <>
                         <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        Verifying code…
+                        Sending code…
+                      </>
+                    ) : (
+                      'Get code'
+                    )}
+                  </span>
+                </motion.button>
+
+                <p className="text-[11px] text-white/35 text-center">
+                  We&apos;ll send a one-time code by Telegram bot or e-mail. No password needed.
+                </p>
+
+                <div className="flex items-center gap-3 pt-1">
+                  <span className="h-px flex-1 bg-white/10" />
+                  <span className="text-[10px] uppercase tracking-wider text-white/30">or</span>
+                  <span className="h-px flex-1 bg-white/10" />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetFeedback();
+                    setMode('password');
+                  }}
+                  className="w-full flex items-center justify-center gap-2 text-xs text-white/55 hover:text-white/85 transition-colors py-1.5"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  Sign in with username &amp; password
+                </button>
+              </form>
+            )}
+
+            {isCodeEntry && (
+              <form onSubmit={mode === 'code' ? handleVerifyCode : handleVerifyTwofactor} className="space-y-4">
+                <div className="rounded-xl bg-[#1f7cf6]/[0.08] border border-[#2f7ff7]/25 px-4 py-3">
+                  <p className="text-xs text-sky-100/90 font-medium flex items-center gap-2">
+                    {pendingOtpLogin?.channel === 'email' ? (
+                      <Mail className="w-3.5 h-3.5 text-[#5ea1ff] shrink-0" />
+                    ) : (
+                      <Send className="w-3.5 h-3.5 text-[#5ea1ff] shrink-0" />
+                    )}
+                    {mode === 'code'
+                      ? `Code sent via ${channelLabel(pendingOtpLogin?.channel ?? 'telegram')}`
+                      : 'Telegram one-time code required'}
+                  </p>
+                  <p className="text-[11px] text-white/50 mt-1">
+                    {mode === 'code'
+                      ? `Destination: ${pendingOtpLogin?.maskedDestination ?? '—'}`
+                      : pendingOtpUser
+                        ? `Operator: ${pendingOtpUser.username}`
+                        : 'Check your Telegram chat.'}
+                  </p>
+                </div>
+
+                <OtpBoxes value={code} onChange={setCode} disabled={loading} autoFocus />
+
+                <p className="text-[10px] text-white/30 -mt-1">
+                  6 digits · valid 5 minutes · {resendIn > 0 ? `resend in ${resendIn}s` : 'resend available'}
+                </p>
+
+                {devCode && (
+                  <p role="note" className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200 font-mono">
+                    DEV echo — code: {devCode}
+                  </p>
+                )}
+
+                <AnimatePresence>
+                  {notice && (
+                    <motion.p initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
+                      {notice}
+                    </motion.p>
+                  )}
+                  {error && (
+                    <motion.p role="alert" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg px-3 py-2">
+                      {error}
+                    </motion.p>
+                  )}
+                </AnimatePresence>
+
+                <motion.button type="submit" disabled={loading || code.length !== 6} whileHover={{ scale: loading ? 1 : 1.012 }} whileTap={{ scale: 0.985 }} className={BLUE_BUTTON} style={BLUE_BUTTON_STYLE}>
+                  <span className="relative flex items-center justify-center gap-2">
+                    {loading ? (
+                      <>
+                        <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                        Verifying…
                       </>
                     ) : (
                       <>
-                        <ShieldCheck className="w-4 h-4" /> Verify &amp; sign in
+                        <ShieldCheck className="w-4 h-4" /> Verify &amp; continue
                       </>
                     )}
                   </span>
                 </motion.button>
 
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between pt-0.5">
                   <button
                     type="button"
-                    onClick={handleResendOtp}
+                    onClick={mode === 'code' ? handleResendCode : handleResendTwofactor}
                     disabled={resendIn > 0 || loading}
-                    className="text-[11px] text-sky-300/80 hover:text-sky-200 disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center gap-1.5"
+                    className="text-[11px] text-[#5ea1ff] hover:text-[#8ab6ff] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                   >
-                    <Send className="w-3 h-3" />
                     {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend code'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleBackToSignIn}
-                    className="text-[11px] text-white/40 hover:text-white/70 transition-colors"
-                  >
-                    Back to sign-in
+                  <button type="button" onClick={backToIdentifier} className="text-[11px] text-white/40 hover:text-white/70 transition-colors flex items-center gap-1">
+                    <ArrowLeft className="w-3 h-3" />
+                    {mode === 'twofactor' ? 'Back to sign-in' : 'Use a different account'}
                   </button>
                 </div>
               </form>
-              ) : (
-              <form
-                onSubmit={mode === 'bootstrap' ? handleBootstrap : mode === 'rotate' ? handleRotate : handleSubmit}
-                className="space-y-4"
-              >
+            )}
+
+            {mode === 'password' && (
+              <form onSubmit={handleSubmit} className="space-y-4">
                 <div>
-                  <label className="text-[10px] uppercase tracking-[0.18em] text-white/35 font-medium ml-0.5">
-                    {mode === 'rotate' ? 'Operator' : mode === 'bootstrap' ? 'New administrator username' : 'Username'}
-                  </label>
-                  <div
-                    className={`mt-1.5 relative rounded-xl transition-all duration-300 ${
-                      focusField === 'user' ? 'ring-1 ring-sky-400/40' : ''
-                    }`}
-                  >
-                    <input
-                      type="text"
-                      autoComplete="username"
-                      value={mode === 'rotate' ? rotateUser : username}
-                      onChange={(e) => (mode === 'rotate' ? setRotateUser(e.target.value) : setUsername(e.target.value))}
-                      onFocus={() => setFocusField('user')}
-                      onBlur={() => setFocusField(null)}
-                      placeholder={mode === 'bootstrap' ? 'floor.admin' : 'username'}
-                      pattern={mode === 'bootstrap' ? '[A-Za-z0-9._-]{3,32}' : undefined}
-                      className="w-full rounded-xl bg-white/[0.04] border border-white/[0.08] px-4 py-3 text-sm text-white placeholder:text-white/25 focus:outline-none focus:border-sky-400/40 transition-colors font-mono"
-                    />
-                  </div>
-                  {mode === 'bootstrap' && (
-                    <p className="text-[10px] text-white/30 mt-1 ml-0.5">
-                      3-32 characters: letters, digits, dot, dash, underscore.
-                    </p>
-                  )}
+                  <FieldLabel>Username</FieldLabel>
+                  <input type="text" autoComplete="username" autoFocus value={username} onChange={(e) => setUsername(e.target.value)} placeholder="username" className={`${FIELD_CLASS} font-mono`} />
                 </div>
-
-                {mode === 'bootstrap' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="text-[10px] uppercase tracking-[0.18em] text-white/35 font-medium ml-0.5">
-                        Display name
-                      </label>
-                      <input
-                        type="text"
-                        autoComplete="name"
-                        value={displayName}
-                        onChange={(e) => setDisplayName(e.target.value)}
-                        placeholder="Floor Administrator"
-                        className="mt-1.5 w-full rounded-xl bg-white/[0.04] border border-white/[0.08] px-4 py-2.5 text-sm text-white placeholder:text-white/25 focus:outline-none focus:border-sky-400/40 transition-colors"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[10px] uppercase tracking-[0.18em] text-white/35 font-medium ml-0.5">
-                        Email (optional)
-                      </label>
-                      <input
-                        type="email"
-                        autoComplete="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="ops@yesi.example"
-                        className="mt-1.5 w-full rounded-xl bg-white/[0.04] border border-white/[0.08] px-4 py-2.5 text-sm text-white placeholder:text-white/25 focus:outline-none focus:border-sky-400/40 transition-colors"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {mode === 'rotate' && (
-                  <div>
-                    <label className="text-[10px] uppercase tracking-[0.18em] text-white/35 font-medium ml-0.5">
-                      Current password
-                    </label>
-                    <input
-                      type="password"
-                      autoComplete="current-password"
-                      value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="mt-1.5 w-full rounded-xl bg-white/[0.04] border border-white/[0.08] px-4 py-3 text-sm text-white placeholder:text-white/25 focus:outline-none focus:border-sky-400/40 transition-colors"
-                    />
-                  </div>
-                )}
-
                 <div>
-                  <label className="text-[10px] uppercase tracking-[0.18em] text-white/35 font-medium ml-0.5">
-                    {mode === 'signin' ? 'Password' : 'New password'}
-                  </label>
-                  <div
-                    className={`mt-1.5 relative rounded-xl transition-all duration-300 ${
-                      focusField === 'pass' ? 'ring-1 ring-sky-400/40' : ''
-                    }`}
-                  >
+                  <FieldLabel>Password</FieldLabel>
+                  <div className="relative">
                     <input
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="current-password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      onFocus={() => setFocusField('pass')}
-                      onBlur={() => setFocusField(null)}
                       placeholder="••••••••"
-                      className="w-full rounded-xl bg-white/[0.04] border border-white/[0.08] px-4 py-3 pr-11 text-sm text-white placeholder:text-white/25 focus:outline-none focus:border-sky-400/40 transition-colors"
+                      className={`${FIELD_CLASS} pr-11`}
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-white/30 hover:text-white/70 transition-colors p-1"
                       tabIndex={-1}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
                     >
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
-                  {mode !== 'signin' && (
-                    <p className={`text-[10px] mt-1 ml-0.5 ${passwordIssue ? 'text-amber-400/80' : 'text-white/30'}`}>
-                      {passwordIssue || 'Minimum 10 characters with at least 3 of: lowercase, uppercase, digit, symbol.'}
-                    </p>
-                  )}
                 </div>
-
-                {mode !== 'signin' && (
-                  <div>
-                    <label className="text-[10px] uppercase tracking-[0.18em] text-white/35 font-medium ml-0.5">
-                      Confirm new password
-                    </label>
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete="new-password"
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className={`mt-1.5 w-full rounded-xl bg-white/[0.04] border px-4 py-3 text-sm text-white placeholder:text-white/25 focus:outline-none transition-colors ${
-                        confirmPassword.length > 0 && confirmPassword !== password
-                          ? 'border-rose-500/40 focus:border-rose-400/50'
-                          : 'border-white/[0.08] focus:border-sky-400/40'
-                      }`}
-                    />
-                    {confirmPassword.length > 0 && confirmPassword !== password && (
-                      <p className="text-[10px] text-rose-400/80 mt-1 ml-0.5">Passwords do not match.</p>
-                    )}
-                  </div>
-                )}
-
                 <div>
-                  <label className="text-[10px] uppercase tracking-[0.18em] text-white/35 font-medium ml-0.5">
-                    Warehouse Facility Scope
-                  </label>
-                  <select
-                    value={warehouseCode}
-                    onChange={(e) => setWarehouseCode(e.target.value)}
-                    className="mt-1.5 w-full rounded-xl bg-white/[0.04] border border-white/[0.08] px-4 py-2.5 text-xs font-mono text-white focus:outline-none focus:border-sky-400/40 transition-colors"
-                  >
-                    {/* Populated from the cloud warehouse registry; falls back to
-                        the build-time default when running fully offline. */}
-                    {(warehouses.length > 0
-                      ? warehouses
-                      : [{ code: WMS_DEFAULT_WAREHOUSE, name: 'Default facility' }]
-                    ).map((w) => (
+                  <FieldLabel>Warehouse Facility Scope</FieldLabel>
+                  <select value={warehouseCode} onChange={(e) => setWarehouseCode(e.target.value)} className={`${FIELD_CLASS} text-xs font-mono py-2.5`}>
+                    {(warehouses.length > 0 ? warehouses : [{ code: WMS_DEFAULT_WAREHOUSE, name: 'Default facility' }]).map((w) => (
                       <option key={w.code} value={w.code} className="bg-[#0c0c14]">
                         {w.code} — {w.name}
                       </option>
@@ -703,92 +795,23 @@ export default function Login() {
 
                 <AnimatePresence>
                   {notice && (
-                    <motion.p
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: 'auto' }}
-                      exit={{ opacity: 0, height: 0 }}
-                      className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2"
-                    >
+                    <motion.p initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
                       {notice}
                     </motion.p>
                   )}
                   {error && (
-                    <motion.p
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: 'auto' }}
-                      exit={{ opacity: 0, height: 0 }}
-                      className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg px-3 py-2"
-                    >
+                    <motion.p role="alert" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg px-3 py-2">
                       {error}
                     </motion.p>
                   )}
                 </AnimatePresence>
 
-                {mode === 'bootstrap' && bootstrapStatus && (
-                  <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/[0.07] px-3 py-2.5 text-[11px] text-emerald-200/80 space-y-0.5">
-                    <p className="font-semibold text-emerald-200">No administrator exists yet</p>
-                    <p>
-                      Tenant <span className="font-mono">{bootstrapStatus.tenant_code || WMS_TENANT_CODE}</span> ·{' '}
-                      {bootstrapStatus.active_users} active account(s)
-                    </p>
-                    <p className="text-emerald-200/60">
-                      Bootstrap runs once and then closes permanently. The account is written to the audited server
-                      registry, not to the browser bundle.
-                    </p>
-                  </div>
-                )}
-
-                {mode === 'rotate' && (
-                  <div className="rounded-lg border border-amber-500/20 bg-amber-500/[0.07] px-3 py-2.5 text-[11px] text-amber-200/80 space-y-0.5">
-                    <p className="font-semibold text-amber-200">Mandatory credential rotation</p>
-                    <p>
-                      {bootstrapStatus && bootstrapStatus.users_requiring_rotation > 0
-                        ? `${bootstrapStatus.users_requiring_rotation} account(s) in this tenant still carry a legacy or first-run credential.`
-                        : 'This account carries a legacy or first-run credential.'}
-                    </p>
-                    <p className="text-amber-200/60">
-                      Rotating clears the flag on the server and revokes other active sessions for this operator.
-                    </p>
-                  </div>
-                )}
-
-                <motion.button
-                  type="submit"
-                  disabled={
-                    loading ||
-                    !password ||
-                    (mode === 'rotate' ? !rotateUser : !username) ||
-                    (mode !== 'signin' && (password !== confirmPassword || Boolean(passwordIssue)))
-                  }
-                  whileHover={{ scale: loading ? 1 : 1.015 }}
-                  whileTap={{ scale: 0.98 }}
-                  className="group relative w-full py-3.5 rounded-xl font-semibold text-sm text-white overflow-hidden disabled:opacity-40 disabled:cursor-not-allowed mt-1"
-                  style={{
-                    background: 'linear-gradient(135deg, #38bdf8 0%, #3b82f6 45%, #6366f1 100%)',
-                    boxShadow: '0 8px 28px rgba(56,189,248,0.28), inset 0 1px 0 rgba(255,255,255,0.2)',
-                  }}
-                >
-                  <span
-                    className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500"
-                    style={{
-                      background:
-                        'linear-gradient(105deg, transparent 40%, rgba(255,255,255,0.18) 50%, transparent 60%)',
-                      backgroundSize: '200% 100%',
-                    }}
-                  />
+                <motion.button type="submit" disabled={loading || !password || !username} whileHover={{ scale: loading ? 1 : 1.012 }} whileTap={{ scale: 0.985 }} className={BLUE_BUTTON} style={BLUE_BUTTON_STYLE}>
                   <span className="relative flex items-center justify-center gap-2">
                     {loading ? (
                       <>
                         <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        {mode === 'bootstrap' ? 'Creating administrator…' : mode === 'rotate' ? 'Rotating credential…' : 'Authenticating…'}
-                      </>
-                    ) : mode === 'bootstrap' ? (
-                      <>
-                        <UserPlus className="w-4 h-4" /> Create first administrator
-                      </>
-                    ) : mode === 'rotate' ? (
-                      <>
-                        <KeyRound className="w-4 h-4" /> Set new password
+                        Authenticating…
                       </>
                     ) : (
                       'Sign in'
@@ -796,33 +819,191 @@ export default function Login() {
                   </span>
                 </motion.button>
 
-                {mode === 'signin' && bootstrapStatus && bootstrapStatus.users_requiring_rotation > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode('rotate');
-                      setRotateUser(username.trim());
-                      setError('');
-                      setNotice('Enter the operator whose credential must be rotated.');
-                    }}
-                    className="w-full text-[11px] text-amber-300/80 hover:text-amber-200 transition-colors flex items-center justify-center gap-1.5 mt-2"
-                  >
-                    <KeyRound className="w-3 h-3" />
-                    Rotate a flagged credential ({bootstrapStatus.users_requiring_rotation} pending)
-                  </button>
-                )}
+                <button type="button" onClick={() => { resetFeedback(); setMode('identifier'); }} className="w-full flex items-center justify-center gap-2 text-xs text-white/55 hover:text-white/85 transition-colors pt-1">
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  Back to one-time code
+                </button>
               </form>
-              )}
+            )}
 
-              <div className="mt-6 pt-5 border-t border-white/[0.06]">
-                <p className="text-[10px] text-center text-white/25 font-mono tracking-wide">
-                  <span className="text-sky-400/60">{WMS_TENANT_CODE}</span>
-                  <span className="mx-2 text-white/15">·</span>
-                  Warehouse Fulfillment Tool
-                </p>
-              </div>
+            {mode === 'bootstrap' && (
+              <form onSubmit={handleBootstrap} className="space-y-4">
+                <div className="flex items-start gap-3 rounded-xl bg-emerald-500/[0.07] border border-emerald-500/20 px-4 py-3">
+                  <UserPlus className="w-4 h-4 text-emerald-400/80 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs text-emerald-100/90 font-medium">Create the first administrator for {WMS_TENANT_CODE}</p>
+                    <p className="text-[11px] text-white/50 mt-0.5">
+                      Tenant <span className="font-mono">{bootstrapStatus?.tenant_code || WMS_TENANT_CODE}</span> ·{' '}
+                      {bootstrapStatus?.active_users ?? 0} active account(s). Bootstrap runs once and then closes
+                      permanently — the account is written to the audited server registry.
+                    </p>
+                  </div>
+                </div>
+                <div>
+                  <FieldLabel>New administrator username</FieldLabel>
+                  <input type="text" autoComplete="username" autoFocus value={username} onChange={(e) => setUsername(e.target.value)} placeholder="floor.admin" pattern="[A-Za-z0-9._-]{3,32}" className={`${FIELD_CLASS} font-mono`} />
+                  <p className="text-[10px] text-white/30 mt-1 ml-0.5">3-32 characters: letters, digits, dot, dash, underscore.</p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <FieldLabel>Display name</FieldLabel>
+                    <input type="text" autoComplete="name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Floor Administrator" className={FIELD_CLASS} />
+                  </div>
+                  <div>
+                    <FieldLabel>
+                      <span className="inline-flex items-center gap-1">
+                        <Mail className="w-3 h-3 text-[#5ea1ff]" /> Email (enables e-mail codes)
+                      </span>
+                    </FieldLabel>
+                    <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ops@yesi.ae" className={FIELD_CLASS} />
+                  </div>
+                </div>
+                <div>
+                  <FieldLabel>New password</FieldLabel>
+                  <input type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className={`${FIELD_CLASS} pr-11`} />
+                  <p className={`text-[10px] mt-1 ml-0.5 ${passwordIssue ? 'text-amber-400/80' : 'text-white/30'}`}>
+                    {passwordIssue || 'Minimum 10 characters with at least 3 of: lowercase, uppercase, digit, symbol.'}
+                  </p>
+                </div>
+                <div>
+                  <FieldLabel>Confirm new password</FieldLabel>
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className={`${FIELD_CLASS} ${confirmPassword.length > 0 && confirmPassword !== password ? 'border-rose-500/40 focus:border-rose-400/50' : ''}`}
+                  />
+                  {confirmPassword.length > 0 && confirmPassword !== password && (
+                    <p className="text-[10px] text-rose-400/80 mt-1 ml-0.5">Passwords do not match.</p>
+                  )}
+                </div>
+                <div>
+                  <FieldLabel>Warehouse Facility Scope</FieldLabel>
+                  <select value={warehouseCode} onChange={(e) => setWarehouseCode(e.target.value)} className={`${FIELD_CLASS} text-xs font-mono py-2.5`}>
+                    {(warehouses.length > 0 ? warehouses : [{ code: WMS_DEFAULT_WAREHOUSE, name: 'Default facility' }]).map((w) => (
+                      <option key={w.code} value={w.code} className="bg-[#0c0c14]">
+                        {w.code} — {w.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <AnimatePresence>
+                  {error && (
+                    <motion.p role="alert" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg px-3 py-2">
+                      {error}
+                    </motion.p>
+                  )}
+                </AnimatePresence>
+
+                <motion.button type="submit" disabled={loading || !password || !username || password !== confirmPassword || Boolean(passwordIssue)} whileHover={{ scale: loading ? 1 : 1.012 }} whileTap={{ scale: 0.985 }} className={BLUE_BUTTON} style={BLUE_BUTTON_STYLE}>
+                  <span className="relative flex items-center justify-center gap-2">
+                    {loading ? (
+                      <>
+                        <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                        Creating administrator…
+                      </>
+                    ) : (
+                      <>
+                        <UserPlus className="w-4 h-4" /> Create first administrator
+                      </>
+                    )}
+                  </span>
+                </motion.button>
+              </form>
+            )}
+
+            {mode === 'rotate' && (
+              <form onSubmit={handleRotate} className="space-y-4">
+                <div className="flex items-start gap-3 rounded-xl bg-amber-500/[0.07] border border-amber-500/20 px-4 py-3">
+                  <KeyRound className="w-4 h-4 text-amber-400/80 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs text-amber-100/90 font-medium">Mandatory credential rotation</p>
+                    <p className="text-[11px] text-white/50 mt-0.5">
+                      This account carries a legacy or first-run credential. Rotating clears the flag and revokes other sessions.
+                    </p>
+                  </div>
+                </div>
+                <div>
+                  <FieldLabel>Operator</FieldLabel>
+                  <input type="text" autoComplete="username" value={rotateUser} onChange={(e) => setRotateUser(e.target.value)} placeholder="username" className={`${FIELD_CLASS} font-mono`} />
+                </div>
+                <div>
+                  <FieldLabel>Current password</FieldLabel>
+                  <input type="password" autoComplete="current-password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder="••••••••" className={FIELD_CLASS} />
+                </div>
+                <div>
+                  <FieldLabel>New password</FieldLabel>
+                  <input type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className={FIELD_CLASS} />
+                  <p className={`text-[10px] mt-1 ml-0.5 ${passwordIssue ? 'text-amber-400/80' : 'text-white/30'}`}>
+                    {passwordIssue || 'Minimum 10 characters with at least 3 of: lowercase, uppercase, digit, symbol.'}
+                  </p>
+                </div>
+                <div>
+                  <FieldLabel>Confirm new password</FieldLabel>
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className={`${FIELD_CLASS} ${confirmPassword.length > 0 && confirmPassword !== password ? 'border-rose-500/40 focus:border-rose-400/50' : ''}`}
+                  />
+                  {confirmPassword.length > 0 && confirmPassword !== password && (
+                    <p className="text-[10px] text-rose-400/80 mt-1 ml-0.5">Passwords do not match.</p>
+                  )}
+                </div>
+
+                <AnimatePresence>
+                  {notice && (
+                    <motion.p initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
+                      {notice}
+                    </motion.p>
+                  )}
+                  {error && (
+                    <motion.p role="alert" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg px-3 py-2">
+                      {error}
+                    </motion.p>
+                  )}
+                </AnimatePresence>
+
+                <motion.button type="submit" disabled={loading || !password || !rotateUser || password !== confirmPassword || Boolean(passwordIssue)} whileHover={{ scale: loading ? 1 : 1.012 }} whileTap={{ scale: 0.985 }} className={BLUE_BUTTON} style={BLUE_BUTTON_STYLE}>
+                  <span className="relative flex items-center justify-center gap-2">
+                    {loading ? (
+                      <>
+                        <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                        Rotating credential…
+                      </>
+                    ) : (
+                      <>
+                        <KeyRound className="w-4 h-4" /> Set new password
+                      </>
+                    )}
+                  </span>
+                </motion.button>
+
+                <button type="button" onClick={() => { resetFeedback(); setMode('identifier'); }} className="w-full flex items-center justify-center gap-2 text-xs text-white/55 hover:text-white/85 transition-colors pt-1">
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  Back
+                </button>
+              </form>
+            )}
+
+            <div className="mt-6 pt-4 border-t border-white/[0.07]">
+              <p className="text-[10px] text-center text-white/25 font-mono tracking-wide">
+                <span className="text-[#5ea1ff]/70">{WMS_TENANT_CODE}</span>
+                <span className="mx-2 text-white/15">·</span>
+                Warehouse Fulfillment Tool
+              </p>
             </div>
           </motion.div>
+
+          {/* codeHint footer (context line under card) */}
+          {codeHint && !isCodeEntry && (
+            <p className="text-[11px] text-white/35 mt-3 text-center max-w-[360px]">{codeHint}</p>
+          )}
         </motion.div>
       </div>
     </div>
