@@ -333,8 +333,8 @@ export default function AIAssistant() {
             style={{
               left: orbPos.x,
               top: orbPos.y,
-              background: 'linear-gradient(135deg, #38bdf8 0%, #6366f1 100%)',
-              boxShadow: '0 8px 32px rgba(56, 189, 248, 0.35), inset 0 1px 0 rgba(255,255,255,0.2)',
+              background: 'linear-gradient(135deg, #2dd4bf 0%, #0d9488 100%)',
+              boxShadow: '0 8px 32px rgba(45, 212, 191, 0.35), inset 0 1px 0 rgba(255,255,255,0.2)',
             }}
             title="Vortex AI — drag to move, click to open (admin only)"
           >
@@ -386,7 +386,7 @@ export default function AIAssistant() {
               <div className="flex items-center gap-2.5 pointer-events-none">
                 <div
                   className="w-8 h-8 rounded-lg flex items-center justify-center"
-                  style={{ background: 'linear-gradient(135deg, #38bdf8, #6366f1)' }}
+                  style={{ background: 'linear-gradient(135deg, #2dd4bf, #0d9488)' }}
                 >
                   <Sparkles className="w-4 h-4 text-white" />
                 </div>
@@ -535,7 +535,7 @@ export default function AIAssistant() {
                       type="submit"
                       disabled={!input.trim() || loading}
                       className="w-10 h-10 rounded-xl flex items-center justify-center disabled:opacity-30 transition-all"
-                      style={{ background: 'linear-gradient(135deg, #38bdf8, #6366f1)' }}
+                      style={{ background: 'linear-gradient(135deg, #2dd4bf, #0d9488)' }}
                     >
                       <Send className="w-4 h-4 text-white" />
                     </button>

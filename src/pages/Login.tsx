@@ -11,38 +11,43 @@ import { Navigate, useNavigate } from 'react-router-dom';
 
 // ─── backdrop recreating the reference art ──────────────────────────────────
 
-function CircuitCorners() {
+function MeshBackdrop() {
   return (
     <>
-      <svg className="absolute top-0 right-0 w-[240px] h-[240px] opacity-[0.16]" viewBox="0 0 240 240" fill="none" aria-hidden>
-        <g stroke="#7f9cc9" strokeWidth="1">
-          <path d="M240 30h-60v40h-40" />
-          <path d="M240 90h-30v50h-50v40" />
-          <path d="M170 0v40h40" />
-          <path d="M200 140h40" />
+      {/* low-poly triangle mesh — top-left, like the reference */}
+      <svg className="absolute top-0 left-0 w-[460px] h-[420px] opacity-[0.20]" viewBox="0 0 460 420" fill="none" aria-hidden>
+        <g stroke="#3ec9a7" strokeWidth="1">
+          <path d="M0 60L120 0L90 110L0 60Z" />
+          <path d="M90 110L190 40L230 150L90 110Z" />
+          <path d="M0 60L90 110L40 200L0 170Z" />
+          <path d="M40 200L90 110L230 150L150 240L40 200Z" />
+          <path d="M190 40L320 0L230 150" />
+          <path d="M230 150L320 90L360 190L150 240" />
         </g>
-        <g fill="#9db6dd">
-          <circle cx="140" cy="70" r="2.5" />
-          <circle cx="160" cy="140" r="2.5" />
-          <circle cx="210" cy="40" r="2.5" />
-          <circle cx="200" cy="180" r="2.5" />
+        <g fill="#7ceccb">
+          <circle cx="90" cy="110" r="2.5" />
+          <circle cx="230" cy="150" r="2.5" />
+          <circle cx="40" cy="200" r="2.5" />
         </g>
-        <path d="M240 200l-40-40" stroke="#7f9cc9" strokeWidth="1" />
       </svg>
-      <svg className="absolute bottom-0 left-0 w-[240px] h-[240px] opacity-[0.14]" viewBox="0 0 240 240" fill="none" aria-hidden>
-        <g stroke="#7f9cc9" strokeWidth="1">
-          <path d="M0 210h70v-45h45" />
-          <path d="M0 150h35v-50h50" />
-          <path d="M70 240v-40h-40" />
-          <path d="M120 240v-30" />
+      {/* circuit traces — bottom-right */}
+      <svg className="absolute bottom-0 right-0 w-[420px] h-[380px] opacity-[0.22]" viewBox="0 0 420 380" fill="none" aria-hidden>
+        <g stroke="#3ec9a7" strokeWidth="1">
+          <path d="M420 40h-90v50h-60" />
+          <path d="M420 120h-50v70h-80v60" />
+          <path d="M290 0v60h60" />
+          <path d="M420 220h-110" />
+          <path d="M250 380v-60h70" />
+          <path d="M180 380v-40h-40" />
         </g>
-        <g fill="#9db6dd">
-          <circle cx="115" cy="165" r="2.5" />
-          <circle cx="85" cy="100" r="2.5" />
-          <circle cx="30" cy="200" r="2.5" />
-          <circle cx="120" cy="205" r="2.5" />
+        <g fill="#7ceccb">
+          <circle cx="270" cy="90" r="2.5" />
+          <circle cx="290" cy="250" r="2.5" />
+          <circle cx="310" cy="60" r="2.5" />
+          <circle cx="250" cy="320" r="2.5" />
+          <circle cx="140" cy="340" r="2.5" />
         </g>
-        <path d="M40 240l40-40" stroke="#7f9cc9" strokeWidth="1" />
+        <path d="M420 300l-60-60" stroke="#3ec9a7" strokeWidth="1" />
       </svg>
     </>
   );
@@ -51,18 +56,18 @@ function CircuitCorners() {
 function ReferenceBackdrop() {
   const streaks = useMemo(
     () => [
-      { top: '12%', left: '-12%', w: '70%', o: 0.05, d: 16 },
-      { top: '38%', left: '30%', w: '80%', o: 0.07, d: 20 },
-      { top: '70%', left: '-6%', w: '64%', o: 0.045, d: 14 },
+      { top: '12%', left: '-12%', w: '70%', o: 0.06, d: 16 },
+      { top: '38%', left: '30%', w: '80%', o: 0.08, d: 20 },
+      { top: '70%', left: '-6%', w: '64%', o: 0.05, d: 14 },
     ],
     [],
   );
   return (
     <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden>
-      {/* base — the reference's deep slate */}
+      {/* base — the reference's deep teal-slate */}
       <div
         className="absolute inset-0"
-        style={{ background: 'linear-gradient(158deg, #232c40 0%, #1b2233 42%, #12182a 100%)' }}
+        style={{ background: 'linear-gradient(158deg, #1e2f2b 0%, #14241f 42%, #0b1713 100%)' }}
       />
       {/* diagonal light streaks */}
       {streaks.map((s, i) => (
@@ -73,27 +78,27 @@ function ReferenceBackdrop() {
             top: s.top,
             left: s.left,
             width: s.w,
-            background: `linear-gradient(90deg, transparent, rgba(186,205,240,${s.o}) 45%, rgba(139,92,246,${s.o * 0.8}) 60%, transparent)`,
+            background: `linear-gradient(90deg, transparent, rgba(190,242,180,${s.o}) 45%, rgba(45,212,191,${s.o * 0.9}) 60%, transparent)`,
           }}
           animate={{ x: [0, 34, 0], opacity: [0.75, 1, 0.75] }}
           transition={{ duration: s.d, repeat: Infinity, ease: 'easeInOut' }}
         />
       ))}
-      {/* purple glow — top centre-left */}
+      {/* lime-green glow — top left */}
       <div
-        className="absolute -top-24 left-[8%] w-[30rem] h-[30rem] rounded-full blur-3xl"
-        style={{ background: 'radial-gradient(circle, rgba(124,58,237,0.30) 0%, transparent 68%)' }}
+        className="absolute -top-24 left-[4%] w-[30rem] h-[30rem] rounded-full blur-3xl"
+        style={{ background: 'radial-gradient(circle, rgba(74,222,128,0.28) 0%, transparent 68%)' }}
       />
-      {/* blue glow — bottom right */}
+      {/* teal glow — bottom right */}
       <div
         className="absolute bottom-[-6rem] right-[-4rem] w-[26rem] h-[26rem] rounded-full blur-3xl"
-        style={{ background: 'radial-gradient(circle, rgba(37,99,235,0.22) 0%, transparent 70%)' }}
+        style={{ background: 'radial-gradient(circle, rgba(45,212,191,0.20) 0%, transparent 70%)' }}
       />
-      <CircuitCorners />
+      <MeshBackdrop />
       {/* vignette */}
       <div
         className="absolute inset-0"
-        style={{ background: 'radial-gradient(ellipse at 50% 42%, transparent 0%, rgba(9,12,20,0.55) 78%)' }}
+        style={{ background: 'radial-gradient(ellipse at 50% 42%, transparent 0%, rgba(5,12,9,0.55) 78%)' }}
       />
     </div>
   );
@@ -177,7 +182,7 @@ function OtpBoxes({
               refs.current[Math.min(5, pasted.length - 1)]?.focus();
             }
           }}
-          className="h-[52px] w-full min-w-0 rounded-[10px] bg-[#0e1523]/80 border border-[#394a6b]/70 text-center text-xl font-bold text-white placeholder:text-white/20 focus:outline-none focus:border-[#2f7ff7] focus:ring-1 focus:ring-[#2f7ff7]/40 transition-colors font-mono"
+          className="h-[52px] w-full min-w-0 rounded-[10px] bg-[#0a1411]/80 border border-[#2f6b5e]/70 text-center text-xl font-bold text-white placeholder:text-white/20 focus:outline-none focus:border-[#34d399] focus:ring-1 focus:ring-[#34d399]/40 transition-colors font-mono"
         />
       ))}
     </div>
@@ -189,10 +194,10 @@ function OtpBoxes({
 function IdentifierIcon({ value }: { value: string }) {
   const classified = classifyIdentifier(value);
   if (!value.trim()) return null;
-  if (classified.kind === 'email') return <Mail className="w-4 h-4 text-[#5ea1ff]" />;
-  if (classified.kind === 'phone') return <Phone className="w-4 h-4 text-[#5ea1ff]" />;
-  if (classified.kind === 'telegram') return <Send className="w-4 h-4 text-[#5ea1ff]" />;
-  return <AtSign className="w-4 h-4 text-[#5ea1ff]/60" />;
+  if (classified.kind === 'email') return <Mail className="w-4 h-4 text-[#34d399]" />;
+  if (classified.kind === 'phone') return <Phone className="w-4 h-4 text-[#34d399]" />;
+  if (classified.kind === 'telegram') return <Send className="w-4 h-4 text-[#34d399]" />;
+  return <AtSign className="w-4 h-4 text-[#34d399]/60" />;
 }
 
 const FEATURES = [
@@ -204,15 +209,15 @@ const FEATURES = [
 
 type LoginMode = 'identifier' | 'code' | 'password' | 'twofactor' | 'bootstrap' | 'rotate';
 
-const BLUE_BUTTON =
+const GREEN_BUTTON =
   'relative w-full py-3.5 rounded-[10px] font-bold text-[13px] uppercase tracking-[0.14em] text-white overflow-hidden disabled:opacity-45 disabled:cursor-not-allowed';
-const BLUE_BUTTON_STYLE = {
-  background: 'linear-gradient(180deg, #3b8bff 0%, #1f7cf6 55%, #156ae0 100%)',
-  boxShadow: '0 10px 26px rgba(31,124,246,0.35), inset 0 1px 0 rgba(255,255,255,0.25)',
+const GREEN_BUTTON_STYLE = {
+  background: 'linear-gradient(92deg, #9ccc3d 0%, #10b981 55%, #0d9488 100%)',
+  boxShadow: '0 10px 26px rgba(16,185,129,0.38), inset 0 1px 0 rgba(255,255,255,0.28)',
 };
 
 const FIELD_CLASS =
-  'w-full rounded-[10px] bg-[#0e1523]/85 border border-[#394a6b]/70 px-4 py-3 text-[15px] text-white placeholder:text-[#8ea0bf]/70 focus:outline-none focus:border-[#2f7ff7] focus:ring-1 focus:ring-[#2f7ff7]/40 transition-colors';
+  'w-full rounded-[10px] bg-[#0a1411]/80 border border-[#2f6b5e]/70 px-4 py-3 text-[15px] text-white placeholder:text-[#8fb8ab]/70 focus:outline-none focus:border-[#34d399] focus:ring-1 focus:ring-[#34d399]/40 transition-colors';
 
 function FieldLabel({ children }: { children: React.ReactNode }) {
   return (
@@ -585,11 +590,21 @@ export default function Login() {
             key={f.label}
             className="flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-white/10 bg-white/[0.04] backdrop-blur-sm text-[10px] text-white/55"
           >
-            <f.icon className="w-3 h-3 text-[#5ea1ff]" />
+            <f.icon className="w-3 h-3 text-[#34d399]" />
             {f.label}
           </div>
         ))}
       </motion.div>
+
+      {/* © footer — reference bottom-left */}
+      <motion.p
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 0.6, duration: 0.6 }}
+        className="absolute bottom-5 left-6 z-10 text-[13px] text-white/40 select-none"
+      >
+        © 2024 - 2026
+      </motion.p>
 
       {/* centre column */}
       <div className="relative z-10 flex min-h-[100dvh] flex-col items-center justify-center px-4 py-14">
@@ -607,10 +622,10 @@ export default function Login() {
           <motion.div
             animate={shake ? { x: [0, -10, 10, -8, 8, 0] } : { x: 0 }}
             transition={{ duration: 0.45 }}
-            className="w-full mt-7 rounded-[20px] border border-white/[0.13] backdrop-blur-xl px-6 py-7 sm:px-7"
+            className="w-full mt-7 rounded-[20px] border border-[#9ce3c2]/[0.14] backdrop-blur-xl px-6 py-7 sm:px-7"
             style={{
-              background: 'linear-gradient(168deg, rgba(38,48,68,0.62) 0%, rgba(26,33,50,0.66) 100%)',
-              boxShadow: '0 24px 48px rgba(5,8,16,0.5), inset 0 1px 0 rgba(255,255,255,0.08)',
+              background: 'linear-gradient(168deg, rgba(22,38,34,0.62) 0%, rgba(13,24,20,0.68) 100%)',
+              boxShadow: '0 24px 48px rgba(3,10,7,0.55), inset 0 1px 0 rgba(255,255,255,0.07)',
             }}
           >
             <h1 className="text-[26px] font-semibold tracking-tight text-white mb-5">{heading}</h1>
@@ -633,7 +648,20 @@ export default function Login() {
                   </div>
                 </div>
 
-                <motion.button type="submit" disabled={loading} whileHover={{ scale: loading ? 1 : 1.012 }} whileTap={{ scale: 0.985 }} className={BLUE_BUTTON} style={BLUE_BUTTON_STYLE}>
+                <AnimatePresence>
+                  {notice && (
+                    <motion.p initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
+                      {notice}
+                    </motion.p>
+                  )}
+                  {error && (
+                    <motion.p role="alert" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg px-3 py-2">
+                      {error}
+                    </motion.p>
+                  )}
+                </AnimatePresence>
+
+                <motion.button type="submit" disabled={loading} whileHover={{ scale: loading ? 1 : 1.012 }} whileTap={{ scale: 0.985 }} className={GREEN_BUTTON} style={GREEN_BUTTON_STYLE}>
                   <span className="relative flex items-center justify-center gap-2">
                     {loading ? (
                       <>
@@ -672,12 +700,12 @@ export default function Login() {
 
             {isCodeEntry && (
               <form onSubmit={mode === 'code' ? handleVerifyCode : handleVerifyTwofactor} className="space-y-4">
-                <div className="rounded-xl bg-[#1f7cf6]/[0.08] border border-[#2f7ff7]/25 px-4 py-3">
+                <div className="rounded-xl bg-[#10b981]/[0.08] border border-[#34d399]/25 px-4 py-3">
                   <p className="text-xs text-sky-100/90 font-medium flex items-center gap-2">
                     {pendingOtpLogin?.channel === 'email' ? (
-                      <Mail className="w-3.5 h-3.5 text-[#5ea1ff] shrink-0" />
+                      <Mail className="w-3.5 h-3.5 text-[#34d399] shrink-0" />
                     ) : (
-                      <Send className="w-3.5 h-3.5 text-[#5ea1ff] shrink-0" />
+                      <Send className="w-3.5 h-3.5 text-[#34d399] shrink-0" />
                     )}
                     {mode === 'code'
                       ? `Code sent via ${channelLabel(pendingOtpLogin?.channel ?? 'telegram')}`
@@ -717,7 +745,7 @@ export default function Login() {
                   )}
                 </AnimatePresence>
 
-                <motion.button type="submit" disabled={loading || code.length !== 6} whileHover={{ scale: loading ? 1 : 1.012 }} whileTap={{ scale: 0.985 }} className={BLUE_BUTTON} style={BLUE_BUTTON_STYLE}>
+                <motion.button type="submit" disabled={loading || code.length !== 6} whileHover={{ scale: loading ? 1 : 1.012 }} whileTap={{ scale: 0.985 }} className={GREEN_BUTTON} style={GREEN_BUTTON_STYLE}>
                   <span className="relative flex items-center justify-center gap-2">
                     {loading ? (
                       <>
@@ -737,7 +765,7 @@ export default function Login() {
                     type="button"
                     onClick={mode === 'code' ? handleResendCode : handleResendTwofactor}
                     disabled={resendIn > 0 || loading}
-                    className="text-[11px] text-[#5ea1ff] hover:text-[#8ab6ff] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                    className="text-[11px] text-[#34d399] hover:text-[#6ee7b7] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                   >
                     {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend code'}
                   </button>
@@ -806,7 +834,7 @@ export default function Login() {
                   )}
                 </AnimatePresence>
 
-                <motion.button type="submit" disabled={loading || !password || !username} whileHover={{ scale: loading ? 1 : 1.012 }} whileTap={{ scale: 0.985 }} className={BLUE_BUTTON} style={BLUE_BUTTON_STYLE}>
+                <motion.button type="submit" disabled={loading || !password || !username} whileHover={{ scale: loading ? 1 : 1.012 }} whileTap={{ scale: 0.985 }} className={GREEN_BUTTON} style={GREEN_BUTTON_STYLE}>
                   <span className="relative flex items-center justify-center gap-2">
                     {loading ? (
                       <>
@@ -852,7 +880,7 @@ export default function Login() {
                   <div>
                     <FieldLabel>
                       <span className="inline-flex items-center gap-1">
-                        <Mail className="w-3 h-3 text-[#5ea1ff]" /> Email (enables e-mail codes)
+                        <Mail className="w-3 h-3 text-[#34d399]" /> Email (enables e-mail codes)
                       </span>
                     </FieldLabel>
                     <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ops@yesi.ae" className={FIELD_CLASS} />
@@ -898,7 +926,7 @@ export default function Login() {
                   )}
                 </AnimatePresence>
 
-                <motion.button type="submit" disabled={loading || !password || !username || password !== confirmPassword || Boolean(passwordIssue)} whileHover={{ scale: loading ? 1 : 1.012 }} whileTap={{ scale: 0.985 }} className={BLUE_BUTTON} style={BLUE_BUTTON_STYLE}>
+                <motion.button type="submit" disabled={loading || !password || !username || password !== confirmPassword || Boolean(passwordIssue)} whileHover={{ scale: loading ? 1 : 1.012 }} whileTap={{ scale: 0.985 }} className={GREEN_BUTTON} style={GREEN_BUTTON_STYLE}>
                   <span className="relative flex items-center justify-center gap-2">
                     {loading ? (
                       <>
@@ -969,7 +997,7 @@ export default function Login() {
                   )}
                 </AnimatePresence>
 
-                <motion.button type="submit" disabled={loading || !password || !rotateUser || password !== confirmPassword || Boolean(passwordIssue)} whileHover={{ scale: loading ? 1 : 1.012 }} whileTap={{ scale: 0.985 }} className={BLUE_BUTTON} style={BLUE_BUTTON_STYLE}>
+                <motion.button type="submit" disabled={loading || !password || !rotateUser || password !== confirmPassword || Boolean(passwordIssue)} whileHover={{ scale: loading ? 1 : 1.012 }} whileTap={{ scale: 0.985 }} className={GREEN_BUTTON} style={GREEN_BUTTON_STYLE}>
                   <span className="relative flex items-center justify-center gap-2">
                     {loading ? (
                       <>
@@ -993,7 +1021,7 @@ export default function Login() {
 
             <div className="mt-6 pt-4 border-t border-white/[0.07]">
               <p className="text-[10px] text-center text-white/25 font-mono tracking-wide">
-                <span className="text-[#5ea1ff]/70">{WMS_TENANT_CODE}</span>
+                <span className="text-[#34d399]/70">{WMS_TENANT_CODE}</span>
                 <span className="mx-2 text-white/15">·</span>
                 Warehouse Fulfillment Tool
               </p>

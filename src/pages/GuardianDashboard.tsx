@@ -105,8 +105,8 @@ export default function GuardianDashboard() {
               disabled={scanning}
               className="flex items-center gap-2 px-4 py-2 text-white text-xs rounded-lg transition-colors disabled:opacity-50"
               style={{
-                background: 'linear-gradient(180deg, rgba(56,189,248,0.15) 0%, rgba(56,189,248,0.05) 100%)',
-                border: '1px solid rgba(56,189,248,0.2)',
+                background: 'linear-gradient(180deg, rgba(45,212,191,0.15) 0%, rgba(45,212,191,0.05) 100%)',
+                border: '1px solid rgba(45,212,191,0.2)',
               }}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${scanning ? 'animate-spin' : ''}`} />
@@ -165,8 +165,8 @@ export default function GuardianDashboard() {
                 : 'text-white/40 hover:text-white/70'
             }`}
             style={activeTab === tab ? {
-              background: 'linear-gradient(180deg, rgba(56,189,248,0.15) 0%, rgba(56,189,248,0.05) 100%)',
-              border: '1px solid rgba(56,189,248,0.2)',
+              background: 'linear-gradient(180deg, rgba(45,212,191,0.15) 0%, rgba(45,212,191,0.05) 100%)',
+              border: '1px solid rgba(45,212,191,0.2)',
             } : { border: '1px solid transparent' }}
           >
             {tab === 'critical' && <><AlertTriangle className="w-3.5 h-3.5 inline mr-1" />Critical Workflow</>}
@@ -193,7 +193,7 @@ export default function GuardianDashboard() {
                     key={scenario.id}
                     className="glossy-black rounded-xl overflow-hidden"
                     style={{
-                      borderLeft: `3px solid ${scenario.level === 'emergency' ? '#ef4444' : scenario.level === 'critical' ? '#f59e0b' : '#38bdf8'}`,
+                      borderLeft: `3px solid ${scenario.level === 'emergency' ? '#ef4444' : scenario.level === 'critical' ? '#f59e0b' : '#2dd4bf'}`,
                     }}
                   >
                     <button
@@ -360,8 +360,8 @@ export default function GuardianDashboard() {
                   disabled={cleanupRunning}
                   className="w-full py-2.5 rounded-xl text-sm font-semibold text-white transition-all disabled:opacity-50"
                   style={{
-                    background: 'linear-gradient(135deg, #38bdf8 0%, #2563eb 100%)',
-                    boxShadow: '0 4px 24px rgba(56, 189, 248, 0.2), inset 0 1px 0 rgba(255,255,255,0.15)',
+                    background: 'linear-gradient(135deg, #2dd4bf 0%, #2563eb 100%)',
+                    boxShadow: '0 4px 24px rgba(45, 212, 191, 0.2), inset 0 1px 0 rgba(255,255,255,0.15)',
                   }}
                 >
                   {cleanupRunning ? (
@@ -424,7 +424,7 @@ export default function GuardianDashboard() {
                       style={{
                         background: storage.percent > 80 ? 'linear-gradient(90deg, #ef4444, #f59e0b)' :
                                    storage.percent > 50 ? 'linear-gradient(90deg, #f59e0b, #eab308)' :
-                                   'linear-gradient(90deg, #38bdf8, #22c55e)',
+                                   'linear-gradient(90deg, #2dd4bf, #22c55e)',
                       }}
                     />
                   </div>
