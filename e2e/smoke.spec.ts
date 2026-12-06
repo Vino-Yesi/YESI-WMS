@@ -22,7 +22,7 @@ const ADMIN_USERNAME = 'e2e.floor.admin';
  * and not a common password.
  */
 function throwawayPassword(): string {
-  return `E2e!Floor-${Date.now().toString(36)}Aa9`;
+  return `E2e!Floor-${Date.now().toString(36)}Aa9X`;
 }
 
 const CORE_ROUTES = [
@@ -57,9 +57,10 @@ async function authenticate(page: Page, password: string): Promise<'bootstrap' |
     await page.getByPlaceholder('floor.admin').fill(ADMIN_USERNAME);
     await page.getByPlaceholder('Floor Administrator').fill('E2E Floor Administrator');
     await page.getByPlaceholder('ops@yesi.example').fill('e2e@yesi.example');
+
     // Bootstrap renders exactly two password fields: the new password and its
-    // confirmation. `autoComplete` distinguishes them without depending on
-    // DOM order.
+    // confirmation. Keep the locators DOM-attribute-specific so the confirmation
+    // field cannot accidentally receive the password.
     await page.locator('input[autocomplete="current-password"]').first().fill(password);
     await page.locator('input[autocomplete="new-password"]').first().fill(password);
 
@@ -75,7 +76,7 @@ async function authenticate(page: Page, password: string): Promise<'bootstrap' |
   }
 
   expect(heading, 'login screen heading').toMatch(/Yesi-WMS Lite|Credential Rotation/i);
-  await page.getByRole('textbox', { name: /username/i }).fill(ADMIN_USERNAME);
+  await page.locator('input[autocomplete="username"]').first().fill(ADMIN_USERNAME);
   await page.locator('input[autocomplete="current-password"]').first().fill(password);
   await page.getByRole('button', { name: /^Sign in$/i }).click();
   await expect(page).toHaveURL(/\/($|\?)/, { timeout: 30_000 });
