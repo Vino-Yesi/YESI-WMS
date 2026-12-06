@@ -1,0 +1,61 @@
+┌──────────────────────────────────────────────────────────────────────────────┐
+│  YESI-WMS — APPLY THE BUNDLE (v2 — merges cleanly with GitHub, 1 pull+push)  │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+STATUS: GitHub main is at fef47ea (your PR #7 + .env.example cleanup landed).
+        The earlier push of the 12 sandbox commits did NOT land (GitHub had
+        moved ahead → non-fast-forward). This bundle is now BUILT ON TOP OF
+        fef47ea, so it fast-forwards with zero conflicts.
+
+WHAT THE BUNDLE ADDS (13 commits, fef47ea → d3efc76):
+  · Merge of the GitHub line (smoke-test locator fixes, .env.example cleanup)
+  · Marketplace integrations (Ozon/WB/Yandex) + encrypted credential vault
+  · PDF catalogs, Vortex AI agent, secure endpoints + document generation
+  · v1.5 hardening · v1.6 session sync · v1.7 Telegram 2FA
+  · v3.0 i18n/RTL, barcode nav, ghost-posting guard, virtualized tables
+  · OTP-first login (Telegram bot + e-mail) · green/teal retheme
+  · Telegram link-flow + preferences upsert fixes (5fef99d)
+
+──────────────────────────────────────────────────────────────────────────────
+ STEP 1 — Download the bundle
+──────────────────────────────────────────────────────────────────────────────
+   File:      yesi-wms-update.bundle   (923,053 bytes)
+   Save to:   your Downloads folder
+
+──────────────────────────────────────────────────────────────────────────────
+ STEP 2 — Pull + push  (inside the repo folder that has your origin)
+──────────────────────────────────────────────────────────────────────────────
+   PowerShell:
+
+       git pull --ff-only "$env:USERPROFILE\Downloads\yesi-wms-update.bundle" main
+       git push origin main
+
+   macOS / Linux:
+
+       git pull --ff-only ~/Downloads/yesi-wms-update.bundle main
+       git push origin main
+
+   If "origin does not appear to be a git repository" again:
+       git remote add origin https://github.com/Vino-Yesi/YESI-WMS.git
+   …then run the push line again.
+
+   Success looks like:  fef47ea..d3efc76  main -> main
+
+──────────────────────────────────────────────────────────────────────────────
+ WHY THE LAST PUSH DIDN'T LAND (so it doesn't repeat)
+──────────────────────────────────────────────────────────────────────────────
+   Your local folder (the workspace download) was at 5fef99d, but GitHub had
+   moved to fef47ea via PRs. A push only works when your history CONTAINS
+   GitHub's history. The new bundle contains both lines merged (d3efc76),
+   so the pull brings your folder fully up to date and the push fast-forwards.
+
+──────────────────────────────────────────────────────────────────────────────
+ AFTER THE PUSH
+──────────────────────────────────────────────────────────────────────────────
+   · Vercel auto-deploys to https://yesi-wms.vercel.app (Supabase env vars
+     are already set on the project).
+   · Say "pushed" — the agent will trigger/verify the deployment and warm
+     the edge cache.
+
+   Verify locally:
+       git log --oneline -1     # → d3efc76 Merge origin/main …
