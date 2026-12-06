@@ -33,3 +33,19 @@
 # --------------------------------------------------------------------------------
 70405ba30d24d798c057646d9b624cdaf60ab620:.env.example:generic-api-key:3
 70405ba30d24d798c057646d9b624cdaf60ab620:src/lib/supabase.ts:generic-api-key:4
+
+# --------------------------------------------------------------------------------
+# Accepted 2026-12-06 — fixed test fixtures and a browser-storage namespace.
+#
+# The test-only values exercise encrypted marketplace credential storage and
+# webhook signing; they are not provider credentials. The application match is
+# a local-storage key for persisting the Vortex orb position, not an API key.
+# Keep these exceptions scoped to the exact historical commit and line.
+# --------------------------------------------------------------------------------
+fece0efa4f7b13911de2f3db61ab37d3c4dd0f85:src/components/AIAssistant.tsx:generic-api-key:42
+71088c6d4e34c86e610300ea849b53015dbea830:src/__tests__/marketplace-sync.test.ts:generic-api-key:77
+fece0efa4f7b13911de2f3db61ab37d3c4dd0f85:src/__tests__/vortex-agent.test.ts:generic-api-key:66
+aab50cfc502accd0967a2bc79e7df6539c673cc8:src/__tests__/integrations-docs.test.ts:generic-api-key:89
+aab50cfc502accd0967a2bc79e7df6539c673cc8:src/__tests__/integrations-docs.test.ts:generic-api-key:151
+71088c6d4e34c86e610300ea849b53015dbea830:src/__tests__/marketplace.test.ts:generic-api-key:71
+71088c6d4e34c86e610300ea849b53015dbea830:src/__tests__/marketplace.test.ts:generic-api-key:142

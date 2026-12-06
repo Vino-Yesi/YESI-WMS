@@ -56,13 +56,15 @@ async function authenticate(page: Page, password: string): Promise<'bootstrap' |
 
     await page.getByPlaceholder('floor.admin').fill(ADMIN_USERNAME);
     await page.getByPlaceholder('Floor Administrator').fill('E2E Floor Administrator');
-    await page.getByPlaceholder('ops@yesi.example').fill('e2e@yesi.example');
+    await page.getByPlaceholder('ops@yesi.ae').fill('e2e@yesi.example');
 
     // Bootstrap renders exactly two password fields: the new password and its
     // confirmation. Keep the locators DOM-attribute-specific so the confirmation
     // field cannot accidentally receive the password.
-    await page.locator('input[autocomplete="current-password"]').first().fill(password);
-    await page.locator('input[autocomplete="new-password"]').first().fill(password);
+    const newPasswordFields = page.locator('input[autocomplete="new-password"]');
+    await expect(newPasswordFields).toHaveCount(2);
+    await newPasswordFields.nth(0).fill(password);
+    await newPasswordFields.nth(1).fill(password);
 
     // The warehouse scope selector must be present and pre-filled: every screen
     // is bound to exactly one facility.
