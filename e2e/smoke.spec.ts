@@ -75,7 +75,7 @@ async function authenticate(page: Page, password: string): Promise<'bootstrap' |
   }
 
   expect(heading, 'login screen heading').toMatch(/Yesi-WMS Lite|Credential Rotation/i);
-  await page.getByPlaceholder('username').fill(ADMIN_USERNAME);
+  await page.getByRole('textbox', { name: /username/i }).fill(ADMIN_USERNAME);
   await page.locator('input[autocomplete="current-password"]').first().fill(password);
   await page.getByRole('button', { name: /^Sign in$/i }).click();
   await expect(page).toHaveURL(/\/($|\?)/, { timeout: 30_000 });
