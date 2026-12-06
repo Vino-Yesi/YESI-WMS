@@ -1,17 +1,45 @@
-import { useState, useEffect } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { useState, useEffect, useRef } from 'react';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Sidebar, { useSidebarWidthPx } from './Sidebar';
 import TopBar from './TopBar';
 import QuickNotes from './QuickNotes';
+import { ScanLine } from 'lucide-react';
 import { useAppStore } from '@/lib/store';
 import { safeMatchMedia } from '@/lib/safeStorage';
+import { installBarcodeNavigateListener, type BarcodeTarget } from '@/lib/barcodeNavigate';
+
+/** Route that owns the scanning UX — the global router stands down there. */
+const SCANNER_ROUTE = '/barcode-scanner';
 
 export default function Layout() {
   const location = useLocation();
+  const navigate = useNavigate();
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [scanToast, setScanToast] = useState<BarcodeTarget | null>(null);
+  const scanToastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const density = useAppStore((s) => s.density);
   const sidebarWidth = useSidebarWidthPx();
   const compact = density === 'compact';
+
+  // Barcode-first navigation (roadmap gap #9): one global HID-scanner listener.
+  // Keystrokes outside form fields are buffered; a recognized code jumps the
+  // operator to the owning work surface. Suppressed on the scanner page and
+  // while typing in any field.
+  useEffect(() => {
+    const cleanup = installBarcodeNavigateListener({
+      navigate,
+      isSuppressed: () => window.location.hash.startsWith(`#${SCANNER_ROUTE}`) || window.location.pathname === SCANNER_ROUTE,
+      onScan: (target) => {
+        if (scanToastTimer.current) clearTimeout(scanToastTimer.current);
+        setScanToast(target.kind === 'unknown' ? null : target);
+        scanToastTimer.current = setTimeout(() => setScanToast(null), 2600);
+      },
+    });
+    return () => {
+      cleanup();
+      if (scanToastTimer.current) clearTimeout(scanToastTimer.current);
+    };
+  }, [navigate]);
 
   useEffect(() => {
     setMobileSidebarOpen(false);
@@ -78,6 +106,16 @@ export default function Layout() {
             </div>
         </div>
       </main>
+      {scanToast && (
+        <div
+          className="fixed bottom-4 right-4 z-[60] flex items-center gap-2 rounded-lg border border-accent-sky/40 bg-accent-sky/10 px-3 py-2 text-xs text-accent-sky shadow-lg backdrop-blur pointer-events-none"
+          role="status"
+        >
+          <ScanLine className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <span className="font-mono">{scanToast.code}</span>
+          <span className="text-text-secondary">→ {scanToast.label}</span>
+        </div>
+      )}
       <QuickNotes />
     </div>
   );

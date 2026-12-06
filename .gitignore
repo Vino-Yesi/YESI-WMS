@@ -25,3 +25,6 @@ npm-debug.log*
 # gitleaks CI runner (scripts/gitleaks-ci.sh)
 .gitleaks-bin/
 gitleaks-full-history.json
+
+# generated marketplace document exports
+exports/

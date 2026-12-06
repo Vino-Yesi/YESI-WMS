@@ -9,6 +9,10 @@ export interface CleanupReport {
   oldCompletedTasksDeleted: number;
   qcHoldsDeleted: number;
   cacheEntriesCleared: number;
+  /** v1.5 — marketplace pipeline log retention */
+  marketplaceSyncLogsDeleted: number;
+  marketplaceEventsDeleted: number;
+  webhookEventsDeleted: number;
   estimatedBytesFreed: number;
   tablesOptimized: string[];
 }
@@ -18,6 +22,8 @@ export interface MaintenanceConfig {
   movementRetentionDays: number;
   completedTaskRetentionDays: number;
   releasedQCHoldRetentionDays: number;
+  /** v1.5 — retention for marketplace sync/webhook/push-event logs */
+  marketplaceLogRetentionDays: number;
   autoCleanupEnabled: boolean;
   lastCleanup?: string;
 }
@@ -27,6 +33,7 @@ const DEFAULT_CONFIG: MaintenanceConfig = {
   movementRetentionDays: 60,
   completedTaskRetentionDays: 30,
   releasedQCHoldRetentionDays: 14,
+  marketplaceLogRetentionDays: 30,
   autoCleanupEnabled: true,
 };
 
@@ -60,6 +67,9 @@ export async function runSystemCleanup(): Promise<CleanupReport> {
     oldCompletedTasksDeleted: 0,
     qcHoldsDeleted: 0,
     cacheEntriesCleared: 0,
+    marketplaceSyncLogsDeleted: 0,
+    marketplaceEventsDeleted: 0,
+    webhookEventsDeleted: 0,
     estimatedBytesFreed: 0,
     tablesOptimized: [],
   };
@@ -135,8 +145,39 @@ export async function runSystemCleanup(): Promise<CleanupReport> {
     } catch { /* noop in non-secure contexts */ }
   }
 
+  // 5.5 v1.5 — marketplace pipeline logs (sync logs, push events, webhook dedupe)
+  const mpCutoff = new Date(now.getTime() - config.marketplaceLogRetentionDays * 86400000).toISOString();
+  {
+    const mp = db as unknown as {
+      marketplaceSyncLogs: { filter: (f: (r: { createdAt: string }) => boolean) => { toArray: () => Promise<{ id?: number; createdAt: string }[]> } };
+      marketplaceEvents: { filter: (f: (r: { createdAt: string; status: string }) => boolean) => { toArray: () => Promise<{ id?: number; createdAt: string; status: string }[]> } };
+      webhookEvents: { filter: (f: (r: { seenAt: string }) => boolean) => { toArray: () => Promise<{ id?: number; seenAt: string }[]> } };
+    };
+    const oldSyncLogs = await mp.marketplaceSyncLogs.filter((r) => r.createdAt < mpCutoff).toArray();
+    if (oldSyncLogs.length > 0) {
+      await db.table('marketplaceSyncLogs').bulkDelete(oldSyncLogs.map((r) => r.id!).filter(Boolean));
+      report.marketplaceSyncLogsDeleted = oldSyncLogs.length;
+      report.estimatedBytesFreed += oldSyncLogs.length * 350;
+    }
+    // only terminal push events (done/dead) are prunable — queued/in-flight stay
+    const oldEvents = await mp.marketplaceEvents
+      .filter((r) => r.createdAt < mpCutoff && (r.status === 'done' || r.status === 'dead'))
+      .toArray();
+    if (oldEvents.length > 0) {
+      await db.table('marketplaceEvents').bulkDelete(oldEvents.map((r) => r.id!).filter(Boolean));
+      report.marketplaceEventsDeleted = oldEvents.length;
+      report.estimatedBytesFreed += oldEvents.length * 400;
+    }
+    const oldWebhooks = await mp.webhookEvents.filter((r) => r.seenAt < mpCutoff).toArray();
+    if (oldWebhooks.length > 0) {
+      await db.table('webhookEvents').bulkDelete(oldWebhooks.map((r) => r.id!).filter(Boolean));
+      report.webhookEventsDeleted = oldWebhooks.length;
+      report.estimatedBytesFreed += oldWebhooks.length * 150;
+    }
+  }
+
   // 6. Log cleanup action
-  await logAction('SYSTEM_CLEANUP', `Freed ~${(report.estimatedBytesFreed / 1024).toFixed(1)}KB. Audit:${report.auditLogsDeleted} Move:${report.inventoryMovementsDeleted} Tasks:${report.oldCompletedTasksDeleted} QC:${report.qcHoldsDeleted} Cache:${report.cacheEntriesCleared}`, 'SYSTEM');
+  await logAction('SYSTEM_CLEANUP', `Freed ~${(report.estimatedBytesFreed / 1024).toFixed(1)}KB. Audit:${report.auditLogsDeleted} Move:${report.inventoryMovementsDeleted} Tasks:${report.oldCompletedTasksDeleted} QC:${report.qcHoldsDeleted} Cache:${report.cacheEntriesCleared} MP:${report.marketplaceSyncLogsDeleted}/${report.marketplaceEventsDeleted}/${report.webhookEventsDeleted}`, 'SYSTEM');
 
   // 7. Update last cleanup time
   await setMaintenanceConfig({ lastCleanup: now.toISOString() });
@@ -186,4 +227,17 @@ export async function getStorageUsage(): Promise<{ usedMB: number; totalMB: numb
 
   const percent = totalMB ? Math.round((usedMB / totalMB) * 100) : 0;
   return { usedMB: Math.round(usedMB * 100) / 100, totalMB: totalMB ? Math.round(totalMB * 100) / 100 : null, percent };
+}
+
+/**
+ * v1.5 — boot-time retention sweep. Called once from main.tsx before render;
+ * 24 h-gated via autoCleanupCheck so frequent reloads cost one count() query.
+ * Never throws: a failing sweep must not block app startup.
+ */
+export async function bootMaintenanceSweep(): Promise<void> {
+  try {
+    await autoCleanupCheck();
+  } catch (e) {
+    console.warn('[maintenance] boot sweep skipped:', e instanceof Error ? e.message : e);
+  }
 }

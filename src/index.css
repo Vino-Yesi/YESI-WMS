@@ -6,34 +6,35 @@
 
 @layer base {
   :root {
-    --background: 0 0% 4%;
-    --foreground: 0 0% 89%;
-    --card: 0 0% 7%;
-    --card-foreground: 0 0% 89%;
-    --popover: 0 0% 4%;
-    --popover-foreground: 0 0% 89%;
-    --primary: 200 95% 60%;
-    --primary-foreground: 0 0% 4%;
-    --secondary: 0 0% 7%;
-    --secondary-foreground: 0 0% 89%;
-    --muted: 0 0% 7%;
-    --muted-foreground: 230 5% 58%;
-    --accent: 200 95% 60%;
-    --accent-foreground: 0 0% 4%;
+    /* YESI green/teal retheme (v3.2) — reference: lime→teal brand on deep teal-slate */
+    --background: 168 28% 7%;
+    --foreground: 160 12% 90%;
+    --card: 170 24% 10%;
+    --card-foreground: 160 12% 90%;
+    --popover: 170 24% 8%;
+    --popover-foreground: 160 12% 90%;
+    --primary: 160 84% 39%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 170 20% 12%;
+    --secondary-foreground: 160 12% 88%;
+    --muted: 170 18% 12%;
+    --muted-foreground: 165 10% 60%;
+    --accent: 160 84% 39%;
+    --accent-foreground: 0 0% 100%;
     --destructive: 355 78% 56%;
     --destructive-foreground: 0 0% 98%;
-    --border: 0 0% 100% / 0.08;
-    --input: 0 0% 100% / 0.08;
-    --ring: 200 95% 60%;
+    --border: 160 30% 100% / 0.09;
+    --input: 160 30% 100% / 0.09;
+    --ring: 158 70% 45%;
     --radius: 0.25rem;
-    --sidebar-background: 0 0% 6%;
-    --sidebar-foreground: 0 0% 89%;
-    --sidebar-primary: 200 95% 60%;
-    --sidebar-primary-foreground: 0 0% 4%;
-    --sidebar-accent: 0 0% 8%;
-    --sidebar-accent-foreground: 0 0% 89%;
-    --sidebar-border: 0 0% 100% / 0.08;
-    --sidebar-ring: 200 95% 60%;
+    --sidebar-background: 170 26% 8%;
+    --sidebar-foreground: 160 12% 88%;
+    --sidebar-primary: 160 84% 39%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 170 22% 12%;
+    --sidebar-accent-foreground: 160 12% 88%;
+    --sidebar-border: 160 30% 100% / 0.08;
+    --sidebar-ring: 158 70% 45%;
   }
 }
 
@@ -42,29 +43,46 @@
     @apply border-border;
   }
   html, body {
-    @apply text-text-primary bg-black;
+    @apply text-text-primary;
     font-family: 'Inter', system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    background: #000000;
+    background: #0b1310;
     min-height: 100vh;
+  }
+  body {
+    background-image: linear-gradient(160deg, #16241f 0%, #0d1613 55%, #0a100e 100%);
+    background-attachment: fixed;
   }
 }
 
 @layer utilities {
   .glass-panel {
-    background: #111113;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(13, 22, 19, 0.92);
+    border: 1px solid rgba(148, 227, 178, 0.10);
   }
 
   .glossy-black {
-    background: #141416;
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    background: #0e1714;
+    border: 1px solid rgba(148, 227, 178, 0.08);
   }
 
   .glossy-surface {
-    background: #121214;
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    background: #0d1613;
+    border: 1px solid rgba(148, 227, 178, 0.06);
+  }
+
+  /* YESI brand ramp — lime → emerald → teal (buttons, tiles, highlights) */
+  .yesi-brand-gradient {
+    background-image: linear-gradient(92deg, #9ccc3d 0%, #10b981 55%, #0d9488 100%);
+  }
+
+  /* YESI wordmark ramp — lime → green → teal → steel (text fill) */
+  .yesi-brand-text {
+    background-image: linear-gradient(92deg, #a3e635 0%, #4ade80 30%, #2dd4bf 58%, #38bdf8 82%, #7c93a8 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
   }
 }
 
@@ -77,17 +95,17 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(148, 227, 178, 0.12);
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(148, 227, 178, 0.22);
 }
 
 /* Selection */
 ::selection {
-  background: rgba(56, 189, 248, 0.3);
-  color: #e2e2e2;
+  background: rgba(52, 211, 153, 0.28);
+  color: #e6f4ef;
 }
 
 /* ─── Compact density mode ─────────────────────────────────────────── */
@@ -185,4 +203,31 @@ body.pwa-standalone {
 .px-safe {
   padding-left: max(0px, var(--safe-left));
   padding-right: max(0px, var(--safe-right));
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Reduced-motion audit (roadmap gap #8) — global kill-switch.
+   JS-driven motion is handled by src/lib/motion.tsx (ReducedMotionProvider +
+   data-reduced-motion); this media query zeroes every CSS transition/animation
+   so OS-level reduced-motion users get an instant, calm UI everywhere.
+   `html[data-reduced-motion="on"]` additionally covers the explicit override.
+   ───────────────────────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+html[data-reduced-motion='on'] *,
+html[data-reduced-motion='on'] *::before,
+html[data-reduced-motion='on'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
 }

@@ -4,6 +4,9 @@ import { calculateAdaptation } from './adaptation';
 import { getAllocationSummary } from './allocation';
 import { optimizePickPath } from './pickPathOptimizer';
 import { commandAi, routeOptimizer, oracle, sentinel } from './neuralOps';
+import { getOutboxCounts } from './supabaseSync';
+import type { VortexCapabilityId } from './vortexAgent';
+import { getCapability } from './vortexAgent';
 
 export interface ChatMessage {
   id: string;
@@ -16,7 +19,9 @@ export interface ChatMessage {
 export interface AssistantAction {
   label: string;
   path?: string;
-  type: 'navigate' | 'action';
+  type: 'navigate' | 'action' | 'agent';
+  /** for `type: 'agent'` — the whitelisted capability to open in the Missions console */
+  capability?: VortexCapabilityId;
 }
 
 interface IntentMatch {
@@ -419,7 +424,126 @@ async function handleNeuralCommand(
   }
 }
 
+
+// ─── Vortex Agent command routing (admin autonomous execution) ──────────────
+
+const AGENT_COMMANDS: Array<{
+  test: RegExp;
+  capability: VortexCapabilityId;
+  intro: string;
+}> = [
+  {
+    test: /(run|start|execute|do)\s+(the\s+)?(morning|shift|opening|full|daily)\s*(ops|operation|mission|sweep|routine)?/i,
+    capability: 'morning_mission',
+    intro: 'The **Morning Operations Mission** runs the full autonomous shift-opening sweep: marketplace pulls → push queues → operations sweep → FEFO allocation of pending orders → replenishment tasks → outbox drain → dispatch report.',
+  },
+  {
+    test: /(sync|pull).*(all|every).*(marketplace|vendor|ozon|wildberries|yandex)/i,
+    capability: 'marketplace_sync_all',
+    intro: '**Marketplace Sync (All Vendors)** pulls fresh orders from every connected marketplace and drains their push queues (ship/tracking ops) with retry + dead-letter handling.',
+  },
+  {
+    test: /allocate\s+(all\s+)?(the\s+)?pending(\s+orders)?/i,
+    capability: 'allocate_pending',
+    intro: '**Allocate All Pending Orders** runs FEFO allocation across every pending order. Short-stock orders land as conflicts — nothing is partially reserved.',
+  },
+  {
+    test: /(generate|create)\s+(replenishment\s+)?tasks?/i,
+    capability: 'replenish_low_stock',
+    intro: '**Generate Replenishment Tasks** scans inventory against reorder points + velocity and creates deduplicated tasks (high priority for stockouts).',
+  },
+  {
+    test: /drain(\s+the)?\s+outbox/i,
+    capability: 'drain_outbox',
+    intro: '**Drain Edge Outbox** lease-drains pending events to the cloud and flushes telemetry. Offline-safe — it reports remaining counts instead of failing.',
+  },
+  {
+    test: /(run|do)\s+(the\s+)?(ops|operations)\s*sweep/i,
+    capability: 'ops_sweep',
+    intro: '**Operations Sweep** runs the Guardian pressure analysis, anomaly scenarios, low-stock alerts and due marketplace autopulls.',
+  },
+  {
+    test: /(dispatch[- ]ready|dispatch)\s*(report|status)/i,
+    capability: 'dispatch_report',
+    intro: '**Dispatch-Ready Report** (read-only) shows packed orders awaiting carrier by channel, outbox posture and marketplace health.',
+  },
+  {
+    test: /(optimize|preview)\s+(the\s+)?pick(\s+path)?/i,
+    capability: 'pick_path_preview',
+    intro: '**Optimized Pick Path Preview** (read-only) computes the best stop sequence across pending orders.',
+  },
+];
+
+async function handleAgentCommand(input: string): Promise<{ content: string; actions: AssistantAction[] } | null> {
+  for (const cmd of AGENT_COMMANDS) {
+    if (!cmd.test.test(input)) continue;
+    const cap = getCapability(cmd.capability);
+    const steps = cap.plan.map((s) => `  • ${s}`).join('\n');
+    return {
+      content: `${cmd.intro}\n\n**Execution plan (${cap.danger === 'mutate' ? 'state-mutating — confirmation required' : 'read-only'}):**\n${steps}`,
+      actions: [
+        { label: cap.danger === 'mutate' ? 'Open Missions & Run' : 'Run read-only now', type: 'agent', capability: cap.id },
+        ...(cap.danger === 'mutate' ? [{ label: 'Review plan first', type: 'navigate' as const, path: '/dashboard' }] : []),
+      ],
+    };
+  }
+  return null;
+}
+
+// ─── Marketplace / outbox status intelligence ────────────────────────────────
+
+async function handleMarketplaceStatus(): Promise<{ content: string; actions: AssistantAction[] }> {
+  const connections = await db.marketplaceConnections.toArray();
+  const events = await db.marketplaceEvents.toArray();
+  const queued = events.filter((e) => e.status === 'queued').length;
+  const dead = events.filter((e) => e.status === 'dead').length;
+
+  if (connections.length === 0) {
+    return {
+      content: '**Marketplace Connections**\n• No connections configured yet.\n\nOpen the Marketplace API Hub to add Ozon / Wildberries / Yandex Market credentials (admin only).',
+      actions: [{ label: 'Marketplace Hub', path: '/marketplace', type: 'navigate' }],
+    };
+  }
+
+  const lines = connections.map((c) => {
+    const sync = c.lastSync ? new Date(c.lastSync).toLocaleTimeString() : 'never';
+    const err = c.lastError ? ` — ${c.lastError.slice(0, 60)}` : '';
+    return `• **${c.name}** [${c.marketplace}] ${c.status} · last sync ${sync}${err}`;
+  });
+  return {
+    content: `**Marketplace Connections**\n${lines.join('\n')}\n\n**Push queue:** ${queued} queued · ${dead} dead-lettered`,
+    actions: [
+      { label: 'Marketplace Hub', path: '/marketplace', type: 'navigate' },
+      { label: 'Sync all vendors now', type: 'agent', capability: 'marketplace_sync_all' },
+    ],
+  };
+}
+
+async function handleOutboxStatus(): Promise<{ content: string; actions: AssistantAction[] }> {
+  const counts = await getOutboxCounts();
+  const total = counts.pending + counts.processing + counts.failed + counts.deadLetter;
+  return {
+    content: `**Edge Outbox**\n• ${counts.pending} pending\n• ${counts.processing} in-flight (leased)\n• ${counts.failed} failed (retrying)\n• ${counts.deadLetter} dead-lettered${total === 0 ? '\n\nQueue is clean — every edge transaction has been replayed to the cloud.' : ''}`,
+    actions: [
+      { label: 'Cloud Monitor', path: '/cloud', type: 'navigate' },
+      ...(counts.pending > 0 ? [{ label: 'Drain outbox now', type: 'agent' as const, capability: 'drain_outbox' as VortexCapabilityId }] : []),
+    ],
+  };
+}
+
 export async function processUserMessage(input: string): Promise<{ content: string; actions: AssistantAction[] }> {
+  // Autonomous agent commands first (explicit regex routing, admin-gated in UI + engine)
+  const agentReply = await handleAgentCommand(input);
+  if (agentReply) return agentReply;
+
+  // Marketplace / outbox intelligence before generic order matching
+  if (/\b(marketplace|ozon|wildberries|yandex)\b/i.test(input) && !/ORD-\d+/.test(input)) {
+    return handleMarketplaceStatus();
+  }
+  if (/\b(outbox|dead.?letter|telemetry)\b/i.test(input)) {
+    return handleOutboxStatus();
+  }
+
   // NeuralCommandInterface — structured NL intents first
   const neural = commandAi.parse(input);
   if (neural.intent !== 'UNKNOWN' && neural.intent !== 'GREETING') {
@@ -460,10 +584,11 @@ export async function processUserMessage(input: string): Promise<{ content: stri
 }
 
 export const SUGGESTED_PROMPTS = [
+  'Run morning operations mission',
   'What is the warehouse pressure?',
   'Show low stock items',
-  'Putaway queue status',
+  'Allocate all pending orders',
+  'Marketplace status',
   'Optimize pick path',
-  'Dock schedule today',
-  'Order pipeline summary',
+  'Outbox status',
 ];

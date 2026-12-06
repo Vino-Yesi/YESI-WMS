@@ -3,6 +3,15 @@ import waveData from '@/data/ozon-wave.json';
 import { hashPasswordLocal, isHashedSecret, verifyPasswordLocal } from './security';
 import { runtimeConfig } from './config';
 import { enqueueCloudOperation } from './supabaseSync';
+import type {
+  MarketplaceId,
+  AuthMethod,
+  ConnectionStatus,
+  SecretFingerprint,
+  MarketplaceOrder,
+  MarketplaceSyncLogRecord,
+  MarketplaceEventRecord,
+} from './marketplace/types';
 
 /**
  * Active tenancy defaults. Every locally-stored operational row is tagged with
@@ -145,6 +154,9 @@ export interface User {
   mustChangePassword?: boolean;
   passwordChangedAt?: string | null;
   createdBy?: string | null;
+  // v3.1 OTP-first login: delivery channels resolvable from the sign-in identifier
+  email?: string | null;
+  phone?: string | null;
 }
 
 export interface InventoryMovement {
@@ -745,6 +757,85 @@ export interface TelemetryEvent {
   synced: 0 | 1;
 }
 
+// ─── Marketplace integration rows (v11) ────────────────────────────────
+
+/** Metadata row for a marketplace connection. Secrets are NOT here. */
+export interface MarketplaceConnectionRow {
+  id?: number;
+  connectionId: string;
+  marketplace: MarketplaceId;
+  authMethod: AuthMethod;
+  name: string;
+  status: ConnectionStatus;
+  lastError?: string;
+  lastSync?: string;
+  /** Ozon numeric client id — non-secret, shown in the UI */
+  clientIdentifier?: string;
+  /** Yandex OAuth client id — public value */
+  oauthClientId?: string;
+  /** campaign ids (Yandex) / warehouse ids (WB) / store scopes */
+  scopes: string[];
+  tenantCode: string;
+  warehouseCode: string;
+  autoPull: 0 | 1;
+  pullIntervalMinutes: number;
+  /** AES-GCM sealed secrets envelope (see marketplace/vault.ts) */
+  vaultEnvelope?: { prefix: string; iv: string; data: string };
+  /** fingerprints only — never the secrets themselves */
+  secretFingerprints?: Record<string, SecretFingerprint>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MarketplaceOrderRow extends MarketplaceOrder {
+  id?: number;
+  recordKey: string;
+  updatedAt: string;
+}
+
+export type MarketplaceSyncLogRow = MarketplaceSyncLogRecord;
+
+export interface MarketplaceEventRow extends Omit<MarketplaceEventRecord, 'direction'> {
+  direction: 'push';
+}
+
+export interface WebhookEventRow {
+  id?: number;
+  eventId: string;
+  seenAt: string;
+  cutoffHint?: number;
+}
+
+/** v1.7 — operator ↔ Telegram chat binding for bot-delivered OTP codes. */
+export interface TelegramLinkRow {
+  id?: number;
+  /** operator username (unique — one chat per operator) */
+  username: string;
+  /** numeric Telegram chat id */
+  chatId: number;
+  chatName?: string;
+  linkedAt: string;
+  linkedBy: string;
+}
+
+/** v1.7 — single active OTP challenge per operator (hash-only, never plaintext). */
+export interface OtpChallengeRow {
+  id?: number;
+  username: string;
+  /** sha256 hex of the 6-digit code */
+  codeHash: string;
+  createdAt: string;
+  expiresAt: string;
+  attempts: number;
+  consumedAt: string | null;
+  /** last send outcome for UI diagnostics ('sent' | 'send_failed') */
+  lastSendStatus: string;
+  /** v3.1 — delivery channel of the active challenge (last-issued wins) */
+  channel?: 'telegram' | 'email';
+  /** masked destination hint for the login screen (never the raw address) */
+  destination?: string;
+}
+
 /** Sellable units of one balance row (mirrors the SQL generated column). */
 export function availableQty(b: Pick<StockBalance, 'onHandQty' | 'reservedQty' | 'quarantineQty'>): number {
   return Math.max(0, (b.onHandQty || 0) - (b.reservedQty || 0) - (b.quarantineQty || 0));
@@ -796,6 +887,14 @@ class VortexDB extends Dexie {
   stockBalances!: Table<StockBalance>;
   outboxEvents!: Table<OutboxEvent>;
   telemetryEvents!: Table<TelemetryEvent>;
+  // v11 tables (marketplace integrations — secrets live in the separate vault DB)
+  marketplaceConnections!: Table<MarketplaceConnectionRow>;
+  marketplaceOrders!: Table<MarketplaceOrderRow>;
+  marketplaceSyncLogs!: Table<MarketplaceSyncLogRow>;
+  marketplaceEvents!: Table<MarketplaceEventRow>;
+  webhookEvents!: Table<WebhookEventRow>;
+  telegramLinks!: Table<TelegramLinkRow>;
+  otpChallenges!: Table<OtpChallengeRow>;
 
   constructor() {
     super('VortexWMS');
@@ -900,13 +999,35 @@ class VortexDB extends Dexie {
       returns: '++id, orderId, sku, tenantCode, warehouseCode, [tenantCode+warehouseCode]',
       auditLogs: '++id, timestamp, action, operator',
     });
+
+    // v11 — marketplace integrations (Ozon / Wildberries / Yandex Market).
+    // NOTE: credential secrets are NOT stored here — they live encrypted in the
+    // dedicated vault IndexedDB (src/lib/marketplace/vault.ts). This DB holds
+    // only metadata, fingerprints, raw normalized orders, sync logs, and the
+    // idempotent push queue.
+    this.version(11).stores({
+      marketplaceConnections:
+        '++id, &connectionId, marketplace, status, autoPull, tenantCode, warehouseCode, updatedAt',
+      marketplaceOrders:
+        '++id, &recordKey, connectionId, marketplace, marketplaceOrderId, status, updatedAt',
+      marketplaceSyncLogs:
+        '++id, connectionId, marketplace, direction, status, createdAt',
+      marketplaceEvents:
+        '++id, &eventId, &idempotencyKey, connectionId, status, nextRetryAt, createdAt',
+      webhookEvents: '++id, &eventId, seenAt',
+    });
+    // v1.7 — Telegram bot 2FA (login codes delivered by bot, like TS-WMS)
+    this.version(12).stores({
+      telegramLinks: '++id, &username, chatId, linkedAt',
+      otpChallenges: '++id, &username, expiresAt, createdAt',
+    });
   }
 }
 
 export const db = new VortexDB();
 
 // Audit log helper (writes locally + queues cloud audit trail)
-export async function logAction(action: string, details: string, operator: string) {
+export async function logAction(action: string, details: string, operator: string = 'system') {
   try {
     await db.auditLogs.add({
       action,
@@ -919,6 +1040,27 @@ export async function logAction(action: string, details: string, operator: strin
   }
   void enqueueCloudOperation('audit_log', { action, details, operator }).catch(() => {});
 }
+
+/**
+ * v3.2 fix: keyed upsert for the preferences table.
+ *
+ * `preferences` uses an auto-increment primary ('++id, key') with a NON-unique
+ * key index — a bare `put()` without an id ADDS a duplicate row on every call,
+ * and readers using `.where('key').equals(...).first()` then silently resolve
+ * to the OLDEST row forever (latent v1.7 bug that broke repeated Telegram
+ * link attempts: every new pending code was shadowed by the first, expired
+ * one). All writers that address a preference by key MUST use this helper.
+ */
+export async function upsertPreferenceByKey(key: string, value: string, createdAt?: string): Promise<void> {
+  const ts = createdAt ?? new Date().toISOString();
+  const existing = await db.preferences.where('key').equals(key).first();
+  if (existing?.id != null) {
+    await db.preferences.update(existing.id, { value, createdAt: ts });
+  } else {
+    await db.preferences.add({ key, value, createdAt: ts });
+  }
+}
+
 
 /** Normalize template raw key for matching */
 export function normalizeTemplateRaw(raw: string): string {
@@ -1362,10 +1504,10 @@ export async function seedDatabase(): Promise<{ demoSeeded: boolean; users: numb
       hashPasswordLocal('supervisor-demo-2026'),
     ]);
     await db.users.bulkAdd([
-      { username: 'admin', password: adminHash, role: 'admin', displayName: 'Administrator', createdAt: now, skillLevel: 5, mustChangePassword: true },
-      { username: 'VINOVJ', password: vinoHash, role: 'admin', displayName: 'Vino VJ', createdAt: now, skillLevel: 5, mustChangePassword: true },
-      { username: 'operator', password: opHash, role: 'operator', displayName: 'Floor Operator', createdAt: now, skillLevel: 3, mustChangePassword: true },
-      { username: 'supervisor', password: supHash, role: 'supervisor', displayName: 'Shift Supervisor', createdAt: now, skillLevel: 4, mustChangePassword: true },
+      { username: 'admin', password: adminHash, role: 'admin', displayName: 'Administrator', createdAt: now, skillLevel: 5, mustChangePassword: true, email: 'admin@yesi.demo' },
+      { username: 'VINOVJ', password: vinoHash, role: 'admin', displayName: 'Vino VJ', createdAt: now, skillLevel: 5, mustChangePassword: true, email: 'vino@yesi.demo' },
+      { username: 'operator', password: opHash, role: 'operator', displayName: 'Floor Operator', createdAt: now, skillLevel: 3, mustChangePassword: true, email: 'operator@yesi.demo' },
+      { username: 'supervisor', password: supHash, role: 'supervisor', displayName: 'Shift Supervisor', createdAt: now, skillLevel: 4, mustChangePassword: true, email: 'supervisor@yesi.demo' },
     ] as User[]);
   }
 

@@ -49,6 +49,18 @@ Schema history lives in `supabase/migrations/` as `001`…`008`; `008` (`2026111
 
 The gateway enforces an origin allowlist (`WMS_ALLOWED_ORIGINS`; unset ⇒ all browser origins rejected), requires a bearer token for `metrics` (`WMS_METRICS_TOKEN`), verifies an HMAC signature on `webhook_order` (`WMS_WEBHOOK_SECRET`), and returns a machine-readable `INVALID_JSON_PAYLOAD` 400 rather than a stack trace. `health` reports its own security posture so the client can display what is actually configured.
 
+### Marketplace integrations (`src/lib/marketplace`, v3.1)
+
+Unified **pull / push / fetch** order sync with **Ozon Seller**, **Wildberries** and **Yandex Market** APIs, managed from **Marketplace Hub** (`#/marketplace`, permission `integrations.manage`):
+
+- **Encrypted credential vault** — AES-GCM-256 with a non-extractable Web Crypto key in a dedicated IndexedDB store; plaintext secrets never persist anywhere, only masked fingerprints do.
+- **OAuth 2.0 (Yandex)** — authorization-code flow with PKCE (S256), CSRF `state`, validated redirect URIs, automatic refresh 60 s before expiry. Ozon (`Client-Id` + `Api-Key`) and Wildberries (static token) live in the same vault.
+- **Resilient gateway** — HTTPS + SSRF enforcement, hard timeouts, retry with exponential backoff + jitter honoring `Retry-After`, per-marketplace token-bucket rate limits, circuit breaker, and a secret-redacting audit trail on every call.
+- **Idempotent push queue** — WMS `Packed`/`Shipped` transitions enqueue vendor ops (Ozon ship, Yandex status, WB supply attach) with retry + dead-letter; pulls never duplicate or downgrade local workflow statuses.
+- **Signed inbound webhooks** — HMAC-SHA256 with constant-time compare and replay protection.
+
+Setup guides per marketplace: [`docs/MARKETPLACE-INTEGRATIONS.md`](docs/MARKETPLACE-INTEGRATIONS.md).
+
 ### Edge tier (browser / Tauri)
 
 - **Dexie v10** (`src/lib/db.ts`): `stockBalances`, `outboxEvents`, `telemetryEvents` plus the operational tables, with compound tenancy indexes (`[tenantCode+warehouseCode+…]`).
@@ -121,3 +133,9 @@ These are deliberate, documented gaps rather than silent ones:
 - **`xlsx` 0.18.5** is the last release published to npm and carries two advisories (prototype pollution CVE-2023-30533, ReDoS CVE-2024-22363). Patched builds are distributed only from `cdn.sheetjs.com`, which is outside this project's allowed registries. All spreadsheet parsing is therefore funnelled through `src/lib/spreadsheet.ts`, which caps upload size, rejects unsupported types and strips pollution keys before any parsed value reaches business logic. Upgrading the dependency is tracked in `docs/ARCHITECTURE-AND-OPERATIONS.md` → *Accepted dependency risk*.
 - **No live carrier tracking feed.** The tracking view reconstructs a trail from this WMS's own dispatch ledger and states that no in-transit status is inferred.
 - **HSTS is inert on the container's plain-HTTP listener** and takes effect once TLS is terminated in front of it. `preload` is intentionally not enabled.
+
+## Telegram Bot 2FA (v1.7)
+
+One-time login codes delivered by a Telegram bot — free Bot API, no webhook/server.
+Setup: User Management → Telegram 2FA → paste the BotFather token (Probe & seal) → Link chat
+per operator (`/start <CODE>`). See `docs/TELEGRAM-2FA.md`.

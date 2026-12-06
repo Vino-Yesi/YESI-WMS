@@ -28,6 +28,7 @@ import {
   Barcode,
   Truck,
   Plug,
+  ShoppingCart,
   ArrowDownToLine,
   Fingerprint,
   Layers,
@@ -110,6 +111,7 @@ const adminItems: NavItem[] = [
   { icon: BarChart3, label: 'Analytics', path: '/analytics', short: 'BI' },
   { icon: UsersRound, label: 'Labor & UPH', path: '/labor', short: 'UPH', supervisorOnly: true },
   { icon: Plug, label: 'Integrations', path: '/integrations', short: 'API', supervisorOnly: true },
+  { icon: ShoppingCart, label: 'Marketplace API', path: '/marketplace', short: 'MP', supervisorOnly: true },
   { icon: Brain, label: 'Rules & Memory', path: '/memory', short: 'Mem', supervisorOnly: true },
   { icon: Users, label: 'Users & RBAC', path: '/users', short: 'RBAC', adminOnly: true },
 ];

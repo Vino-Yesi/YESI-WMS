@@ -16,10 +16,19 @@ import {
 } from '@/lib/supabaseSync';
 import { isSupabaseConfigured, flushCloudOutbox } from '@/lib/supabase';
 import {
+  saveEndpointCredentials,
+  clearEndpointCredentials,
+  testEndpointConnection,
+  readEndpointFingerprints,
+  validateEndpointUrl,
+  type EndpointSecrets,
+} from '@/lib/integrations/secureEndpoints';
+import type { SecretFingerprint } from '@/lib/marketplace/types';
+import {
   Plug, Server, Cloud, CloudCog, RefreshCw, AlertTriangle,
   CheckCircle, XCircle, Globe, ShoppingCart, Truck, Database,
   Settings, Plus, Activity, Layers,
-  Zap, Clock, Ban, X, Play, Pause, Trash2,
+  Zap, Clock, Ban, X, Play, Pause, Trash2, KeyRound, ShieldCheck, Fingerprint,
   FileText, Wifi, Loader2
 } from 'lucide-react';
 
@@ -126,6 +135,9 @@ export default function IntegrationHub() {
     endpointUrl: '',
     authType: 'api_key' as 'api_key' | 'oauth2' | 'basic',
     syncInterval: 60,
+    // credentials — sealed into the AES-GCM vault on save, never stored in config JSON
+    apiKey: '',
+    webhookSecret: '',
   });
 
   /* Load data */
@@ -179,7 +191,7 @@ export default function IntegrationHub() {
   /* ─── Actions ───────────────────────────────────────────── */
 
   const resetForm = () => {
-    setForm({ name: '', type: 'erp', provider: '', endpointUrl: '', authType: 'api_key', syncInterval: 60 });
+    setForm({ name: '', type: 'erp', provider: '', endpointUrl: '', authType: 'api_key', syncInterval: 60, apiKey: '', webhookSecret: '' });
   };
 
   const openAdd = () => { resetForm(); setShowAdd(true); };
@@ -193,6 +205,8 @@ export default function IntegrationHub() {
       endpointUrl: cfg.endpoint || '',
       authType: cfg.authType || 'api_key',
       syncInterval: ep.syncInterval,
+      apiKey: '',
+      webhookSecret: '',
     });
     setSelected(ep);
     setShowEdit(true);
@@ -205,10 +219,21 @@ export default function IntegrationHub() {
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name || !form.provider) return;
-    const config = JSON.stringify({ endpoint: form.endpointUrl, authType: form.authType });
+    let endpointUrl = '';
+    try {
+      endpointUrl = validateEndpointUrl(form.endpointUrl);
+    } catch (err) {
+      addNotification({
+        title: 'Endpoint URL rejected',
+        message: err instanceof Error ? err.message : 'Invalid URL',
+        type: 'error',
+      });
+      return;
+    }
+    const config = JSON.stringify({ endpoint: endpointUrl, authType: form.authType });
     const now = new Date().toISOString();
     const nextSync = new Date(Date.now() + form.syncInterval * 60000).toISOString();
-    await db.integrationEndpoints.add({
+    const id = await db.integrationEndpoints.add({
       name: form.name,
       type: form.type,
       provider: form.provider,
@@ -221,7 +246,19 @@ export default function IntegrationHub() {
       errorCount: 0,
       createdAt: now,
     });
+    if (form.apiKey.trim() || form.webhookSecret.trim()) {
+      const secrets: EndpointSecrets = {
+        apiKey: form.apiKey.trim() || undefined,
+        webhookSecret: form.webhookSecret.trim() || undefined,
+      };
+      await saveEndpointCredentials(id, secrets);
+    }
     await logAction('INTEGRATION_ADD', `Added integration ${form.name}`, operator);
+    addNotification({
+      title: 'Integration added',
+      message: form.apiKey.trim() ? 'Credentials sealed in the encrypted vault (AES-GCM-256).' : 'Configure credentials with Set key when ready.',
+      type: 'success',
+    });
     setShowAdd(false);
     resetForm();
     load();
@@ -230,7 +267,18 @@ export default function IntegrationHub() {
   const handleEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selected?.id) return;
-    const config = JSON.stringify({ endpoint: form.endpointUrl, authType: form.authType });
+    let endpointUrl = '';
+    try {
+      endpointUrl = validateEndpointUrl(form.endpointUrl);
+    } catch (err) {
+      addNotification({
+        title: 'Endpoint URL rejected',
+        message: err instanceof Error ? err.message : 'Invalid URL',
+        type: 'error',
+      });
+      return;
+    }
+    const config = JSON.stringify({ endpoint: endpointUrl, authType: form.authType });
     const nextSync = new Date(Date.now() + form.syncInterval * 60000).toISOString();
     await db.integrationEndpoints.update(selected.id, {
       name: form.name,
@@ -240,10 +288,52 @@ export default function IntegrationHub() {
       syncInterval: form.syncInterval,
       nextSync,
     });
+    if (form.apiKey.trim() || form.webhookSecret.trim()) {
+      const secrets: EndpointSecrets = {
+        apiKey: form.apiKey.trim() || undefined,
+        webhookSecret: form.webhookSecret.trim() || undefined,
+      };
+      await saveEndpointCredentials(selected.id, secrets);
+    }
     await logAction('INTEGRATION_EDIT', `Edited integration ${form.name}`, operator);
     setShowEdit(false);
     setSelected(null);
     resetForm();
+    load();
+  };
+
+  /* ─── Secure credential & probe actions ─────────────────── */
+
+  const handleSetKey = async (ep: IntegrationEndpoint) => {
+    if (!ep.id) return;
+    const apiKey = window.prompt(`API key / token for "${ep.name}" (stored AES-GCM sealed):`);
+    if (!apiKey) return;
+    const webhookSecret = window.prompt('Webhook HMAC secret (optional):') ?? '';
+    try {
+      await saveEndpointCredentials(ep.id, { apiKey, webhookSecret: webhookSecret || undefined });
+      addNotification({ title: 'Credentials sealed', message: 'Stored encrypted; only fingerprints remain readable.', type: 'success' });
+      load();
+    } catch (err) {
+      addNotification({ title: 'Vault error', message: err instanceof Error ? err.message : 'error', type: 'error' });
+    }
+  };
+
+  const handleTestConnection = async (ep: IntegrationEndpoint) => {
+    if (!ep.id) return;
+    const result = await testEndpointConnection(ep.id, operator);
+    addNotification({
+      title: result.ok ? 'Endpoint reachable' : 'Endpoint probe failed',
+      message: `${result.message} (${result.durationMs}ms)`,
+      type: result.ok ? 'success' : 'error',
+    });
+    load();
+  };
+
+  const handleClearCredentials = async (ep: IntegrationEndpoint) => {
+    if (!ep.id) return;
+    if (!window.confirm(`Wipe stored credentials for "${ep.name}"?`)) return;
+    await clearEndpointCredentials(ep.id);
+    await logAction('INTEGRATION_SECRETS_CLEARED_UI', `Credentials wiped for ${ep.name} from UI`, operator);
     load();
   };
 
@@ -653,8 +743,45 @@ export default function IntegrationHub() {
                       <span>Next: {ep.nextSync ? new Date(ep.nextSync).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</span>
                     </div>
 
+                    {/* Credential fingerprints (sealed vault) */}
+                    {(() => {
+                      const fps = readEndpointFingerprints(ep);
+                      const entries = Object.entries(fps as Record<string, SecretFingerprint>);
+                      if (entries.length === 0) return null;
+                      return (
+                        <div className="flex flex-wrap gap-1 mb-2">
+                          {entries.map(([field, fp]) => (
+                            <span key={field} className="text-[9px] px-1.5 py-0.5 rounded bg-black/30 border border-white/10 text-text-secondary flex items-center gap-1">
+                              <Fingerprint className="w-2.5 h-2.5" /> {field} {fp.masked}
+                            </span>
+                          ))}
+                          <button
+                            onClick={() => handleClearCredentials(ep)}
+                            className="text-[9px] px-1.5 py-0.5 rounded text-accent-red/70 hover:text-accent-red hover:bg-accent-red/10"
+                            title="Wipe stored credentials"
+                          >
+                            wipe
+                          </button>
+                        </div>
+                      );
+                    })()}
+
                     {/* Action Buttons */}
                     <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => handleTestConnection(ep)}
+                        className="px-2 py-1.5 rounded-md bg-accent-green/10 text-accent-green hover:bg-accent-green/20 transition-all"
+                        title="Secure probe (HTTPS + SSRF enforced, audited)"
+                      >
+                        <ShieldCheck className="w-3 h-3" />
+                      </button>
+                      <button
+                        onClick={() => handleSetKey(ep)}
+                        className="px-2 py-1.5 rounded-md bg-white/[0.04] hover:bg-white/[0.08] text-text-secondary hover:text-text-primary transition-all"
+                        title="Set API key / webhook secret (sealed)"
+                      >
+                        <KeyRound className="w-3 h-3" />
+                      </button>
                       <button
                         onClick={() => handleSyncNow(ep)}
                         disabled={ep.status === 'syncing'}
@@ -989,6 +1116,28 @@ export default function IntegrationHub() {
                     />
                   </div>
                 </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[10px] text-text-secondary uppercase tracking-wider mb-1 block">API Key / Token (sealed on save)</label>
+                    <input
+                      type="password"
+                      value={form.apiKey}
+                      onChange={e => setForm(f => ({ ...f, apiKey: e.target.value }))}
+                      className="w-full bg-white/[0.03] border border-white/[0.08] rounded-md text-xs text-text-primary px-3 py-2 focus:outline-none focus:border-accent-sky/50"
+                      placeholder="••••••••  (AES-GCM sealed)"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-text-secondary uppercase tracking-wider mb-1 block">Webhook HMAC secret (optional)</label>
+                    <input
+                      type="password"
+                      value={form.webhookSecret}
+                      onChange={e => setForm(f => ({ ...f, webhookSecret: e.target.value }))}
+                      className="w-full bg-white/[0.03] border border-white/[0.08] rounded-md text-xs text-text-primary px-3 py-2 focus:outline-none focus:border-accent-sky/50"
+                      placeholder="••••••••  (AES-GCM sealed)"
+                    />
+                  </div>
+                </div>
                 <div className="flex items-center justify-end gap-2 pt-2">
                   <button
                     type="button"
@@ -1092,6 +1241,28 @@ export default function IntegrationHub() {
                       value={form.syncInterval}
                       onChange={e => setForm(f => ({ ...f, syncInterval: parseInt(e.target.value) || 60 }))}
                       className="w-full bg-white/[0.03] border border-white/[0.08] rounded-md text-xs text-text-primary px-3 py-2 focus:outline-none focus:border-accent-sky/50"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[10px] text-text-secondary uppercase tracking-wider mb-1 block">API Key / Token (sealed on save)</label>
+                    <input
+                      type="password"
+                      value={form.apiKey}
+                      onChange={e => setForm(f => ({ ...f, apiKey: e.target.value }))}
+                      className="w-full bg-white/[0.03] border border-white/[0.08] rounded-md text-xs text-text-primary px-3 py-2 focus:outline-none focus:border-accent-sky/50"
+                      placeholder="••••••••  (AES-GCM sealed)"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-text-secondary uppercase tracking-wider mb-1 block">Webhook HMAC secret (optional)</label>
+                    <input
+                      type="password"
+                      value={form.webhookSecret}
+                      onChange={e => setForm(f => ({ ...f, webhookSecret: e.target.value }))}
+                      className="w-full bg-white/[0.03] border border-white/[0.08] rounded-md text-xs text-text-primary px-3 py-2 focus:outline-none focus:border-accent-sky/50"
+                      placeholder="••••••••  (AES-GCM sealed)"
                     />
                   </div>
                 </div>

@@ -219,10 +219,10 @@ export function getModeColors(mode: AdaptationMode) {
       };
     default:
       return {
-        bg: 'linear-gradient(135deg, rgba(56, 189, 248, 0.1) 0%, rgba(37, 99, 235, 0.05) 100%)',
-        border: 'rgba(56, 189, 248, 0.2)',
+        bg: 'linear-gradient(135deg, rgba(45, 212, 191, 0.1) 0%, rgba(37, 99, 235, 0.05) 100%)',
+        border: 'rgba(45, 212, 191, 0.2)',
         text: '#7dd3fc',
-        accent: '#38bdf8',
+        accent: '#2dd4bf',
         icon: '🔵',
       };
   }

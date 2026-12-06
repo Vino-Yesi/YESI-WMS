@@ -17,6 +17,7 @@
 import { db, availableQty } from './db';
 import { enqueueCloudOperation, getActiveWarehouseCode } from './supabaseSync';
 import { hasPermission } from './security';
+import { onWmsOrderStatusChange } from './marketplace/syncEngine';
 import {
   consumeReservationUnits,
   getStockScope,
@@ -858,6 +859,17 @@ export async function confirmPickAndPackTransactional(params: {
     `pack:${scope.warehouseCode}:${orderIdStr}`,
   );
 
+  // Marketplace push bridge (fire-and-forget): a packed marketplace order
+  // enqueues the vendor ship/confirm op. Never blocks or fails the WMS flow.
+  try {
+    const packedOrder = await db.orders.get(params.orderRecordId);
+    if (packedOrder) {
+      void onWmsOrderStatusChange({ ...packedOrder, status: 'Packed' }, params.operator).catch(() => undefined);
+    }
+  } catch {
+    // marketplace bridge is best-effort only
+  }
+
   return { orderId: orderIdStr, status: 'Packed', pickedBins };
 }
 
@@ -1039,6 +1051,20 @@ export async function dispatchShipmentTransactional(params: {
     },
     `dispatch:${scope.warehouseCode}:${orderIdStr}`
   );
+
+  // Marketplace push bridge (fire-and-forget): ship confirmation + tracking
+  // number propagation to the vendor. Never blocks or fails the WMS flow.
+  try {
+    const shippedOrder = await db.orders.get(params.orderRecordId);
+    if (shippedOrder) {
+      void onWmsOrderStatusChange(
+        { ...shippedOrder, status: 'Shipped', trackingNumber: params.trackingNumber, carrier: params.carrier },
+        params.operator,
+      ).catch(() => undefined);
+    }
+  } catch {
+    // marketplace bridge is best-effort only
+  }
 
   return { shipmentRef, dispatchedBins, shippedAt: now };
 }

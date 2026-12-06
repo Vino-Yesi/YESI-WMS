@@ -1,5 +1,7 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { I18nProvider } from '@/lib/i18n';
+import { ReducedMotionProvider } from '@/lib/motion';
 import { seedDatabase, DEMO_SEED_ENABLED, requiresBootstrap } from '@/lib/db';
 import { startHybridSyncEngine, setActiveWarehouseCode, migrateLegacyOutbox } from '@/lib/supabaseSync';
 import { runtimeConfig } from '@/lib/config';
@@ -10,6 +12,8 @@ import InstallPrompt from '@/components/InstallPrompt';
 import CommandPalette from '@/components/CommandPalette';
 import AIAssistant from '@/components/AIAssistant';
 import { RouteErrorBoundary } from '@/components/ErrorBoundary';
+import { RUNTIME_ERROR_EVENT } from '@/lib/resilience';
+import { useAppStore } from '@/lib/store';
 import { ShieldAlert, AlertTriangle } from 'lucide-react';
 import Login from '@/pages/Login';
 
@@ -50,6 +54,7 @@ const SIMManager = lazy(() => import('@/pages/SIMManager'));
 const GSheetHub = lazy(() => import('@/pages/GSheetHub'));
 const OzonSheetsHub = lazy(() => import('@/pages/OzonSheetsHub'));
 const IntegrationHub = lazy(() => import('@/pages/IntegrationHub'));
+const MarketplaceHub = lazy(() => import('@/pages/MarketplaceHub'));
 const LaborManagement = lazy(() => import('@/pages/LaborManagement'));
 const Analytics = lazy(() => import('@/pages/Analytics'));
 const Memory = lazy(() => import('@/pages/Memory'));
@@ -203,6 +208,7 @@ function AppRoutes() {
         <Route path="sim-manager" element={<GuardedPage component={SIMManager} title="SIM / IMEI TAC Registry" permission="tools.use" />} />
         <Route path="gsheet" element={<GuardedPage component={GSheetHub} title="Daily G-Sheet Tracker" permission="tools.use" />} />
         <Route path="ozon-sheets" element={<GuardedPage component={OzonSheetsHub} title="Ozon Live Sheet Pipeline" permission="tools.use" />} />
+        <Route path="marketplace" element={<GuardedPage component={MarketplaceHub} title="Marketplace API Hub — Ozon / Wildberries / Yandex" permission="integrations.manage" />} />
         <Route path="integrations" element={<GuardedPage component={IntegrationHub} title="ERP / OMS Integration Hub" permission="integrations.manage" />} />
         <Route path="labor" element={<GuardedPage component={LaborManagement} title="Labor & UPH Management" permission="labor.manage" />} />
         <Route path="analytics" element={<GuardedPage component={Analytics} title="Operational Analytics & KPIs" permission="reports.view" />} />
@@ -221,6 +227,23 @@ export default function App() {
   // Surfaces the build-time seeding posture so a production deployment can never
   // silently ship demo credentials.
   const demoSeedPosture = DEMO_SEED_ENABLED ? 'demo-seed enabled' : 'demo-seed disabled';
+
+  // v1.5 resilience net → notification center: global runtime errors surface
+  // as toasts (the net itself already wrote the audit trail).
+  const addNotification = useAppStore((s) => s.addNotification);
+  useEffect(() => {
+    const onRuntimeError = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ kind: string; message: string }>).detail;
+      if (!detail) return;
+      addNotification({
+        title: detail.kind === 'uncaught_error' ? 'Unexpected error' : 'Background operation failed',
+        message: detail.message,
+        type: 'error',
+      });
+    };
+    window.addEventListener(RUNTIME_ERROR_EVENT, onRuntimeError);
+    return () => window.removeEventListener(RUNTIME_ERROR_EVENT, onRuntimeError);
+  }, [addNotification]);
 
   useEffect(() => {
     let cancelled = false;
@@ -291,20 +314,24 @@ export default function App() {
   }
 
   return (
-    <AuthProvider>
-      <RouteErrorBoundary title="Application Error">
-        {bootWarning && (
-          <div className="bg-amber-500/15 border-b border-amber-500/30 text-amber-300 text-xs px-4 py-1.5 flex items-center justify-center gap-2 z-50 relative">
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-            <span>{bootWarning}</span>
-          </div>
-        )}
-        <OfflineIndicator />
-        <InstallPrompt />
-        <CommandPalette />
-        <AIAssistant />
-        <AppRoutes />
-      </RouteErrorBoundary>
-    </AuthProvider>
+    <I18nProvider>
+      <ReducedMotionProvider>
+        <AuthProvider>
+          <RouteErrorBoundary title="Application Error">
+            {bootWarning && (
+              <div className="bg-amber-500/15 border-b border-amber-500/30 text-amber-300 text-xs px-4 py-1.5 flex items-center justify-center gap-2 z-50 relative">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>{bootWarning}</span>
+              </div>
+            )}
+            <OfflineIndicator />
+            <InstallPrompt />
+            <CommandPalette />
+            <AIAssistant />
+            <AppRoutes />
+          </RouteErrorBoundary>
+        </AuthProvider>
+      </ReducedMotionProvider>
+    </I18nProvider>
   );
 }

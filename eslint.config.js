@@ -34,7 +34,7 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/components/ui/**/*.{ts,tsx}', 'src/lib/*auth*.tsx'],
+    files: ['src/components/ui/**/*.{ts,tsx}', 'src/lib/*auth*.tsx', 'src/lib/i18n.tsx', 'src/lib/motion.tsx'],
     rules: {
       'react-refresh/only-export-components': 'off',
     },
