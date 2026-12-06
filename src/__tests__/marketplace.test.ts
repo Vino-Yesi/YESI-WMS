@@ -68,7 +68,7 @@ import {
 } from '@/lib/marketplace/adapters';
 import { vendorStatusToWmsStatus, toWmsOrder } from '@/lib/marketplace/orderMapper';
 
-const WEBHOOK_SECRET = 'whsec_abcdef0123456789abcdef0123456789';
+const WEBHOOK_SECRET = 'wms-test-webhook-signing-secret';
 
 async function signWebhook(body: string, secret: string, tsSeconds?: number): Promise<{ sig: string; ts: string }> {
   const ts = tsSeconds ?? Math.floor(Date.now() / 1000);
