@@ -18,6 +18,7 @@ import {
   unlinkTelegramChat,
   listTelegramLinks,
 } from '@/lib/telegram/bot';
+import { TELEGRAM_BOT_URL, TELEGRAM_BOT_USERNAME } from '@/lib/telegram/bot-identity';
 import type { TelegramLinkRow } from '@/lib/db';
 import type { User as UserType, AuditLog } from '@/lib/db';
 
@@ -243,6 +244,10 @@ export default function UserManagement() {
       const probe = await testTelegramBot({ token: tgToken.trim(), apiBaseUrl: tgApiBase.trim() || undefined });
       if (!probe.ok) {
         setTgMsg({ kind: 'err', text: `Probe failed: ${probe.message}` });
+        return;
+      }
+      if (probe.botUsername?.toLowerCase() !== TELEGRAM_BOT_USERNAME.toLowerCase()) {
+        setTgMsg({ kind: 'err', text: `This token belongs to @${probe.botUsername ?? 'unknown'}, not @${TELEGRAM_BOT_USERNAME}.` });
         return;
       }
       const { fingerprintMasked } = await saveTelegramBotConfig({
@@ -627,7 +632,7 @@ export default function UserManagement() {
             </div>
 
             <p className="text-[11px] text-text-secondary">
-              Operators with a linked chat receive a 6-digit code from the bot after their password verifies —
+              Operators with a linked chat receive a 6-digit code from <a href={TELEGRAM_BOT_URL} target="_blank" rel="noreferrer" className="text-accent-sky underline">@{TELEGRAM_BOT_USERNAME}</a> after their password verifies —
               exactly like a TS-WMS code bot. Uses the free Bot API from the browser (long polling, no webhook,
               no server) — $0/month. The token is sealed AES-GCM-256 and only a masked fingerprint is kept.
               Delivery failure fails open (audited) unless <strong className="text-white/70">enforce</strong> is set.
@@ -711,7 +716,7 @@ export default function UserManagement() {
                           {linking ? (
                             <span className="inline-flex items-center gap-2 text-accent-sky">
                               <Loader2 className="w-3 h-3 animate-spin" />
-                              send <span className="font-mono text-white">/start {tgLinking?.code}</span> to the bot in Telegram (90 s)…
+                              send <span className="font-mono text-white">/start {tgLinking?.code}</span> to @{TELEGRAM_BOT_USERNAME} in Telegram (90 s)…
                             </span>
                           ) : link ? (
                             <>

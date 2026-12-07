@@ -4,105 +4,13 @@ import { useAuth, type BootstrapStatus } from '@/lib/auth';
 import { validatePasswordStrength } from '@/lib/db';
 import { WMS_DEFAULT_WAREHOUSE, WMS_TENANT_CODE } from '@/lib/supabase';
 import { listCloudWarehouses } from '@/lib/supabaseSync';
-import { YesiLogo, YesiWordmark } from '@/components/YesiLogo';
+import { TELEGRAM_ADMIN_HANDLE, TELEGRAM_BOT_USERNAME } from '@/lib/telegram/bot-identity';
 import { channelLabel, classifyIdentifier } from '@/lib/otpChannels';
 import { Eye, EyeOff, Send, Mail, Phone, KeyRound, UserPlus, ShieldCheck, ArrowLeft, AtSign } from 'lucide-react';
 import { Navigate, useNavigate } from 'react-router-dom';
 
-// ─── backdrop recreating the reference art ──────────────────────────────────
-
-function MeshBackdrop() {
-  return (
-    <>
-      {/* low-poly triangle mesh — top-left, like the reference */}
-      <svg className="absolute top-0 left-0 w-[460px] h-[420px] opacity-[0.20]" viewBox="0 0 460 420" fill="none" aria-hidden>
-        <g stroke="#3ec9a7" strokeWidth="1">
-          <path d="M0 60L120 0L90 110L0 60Z" />
-          <path d="M90 110L190 40L230 150L90 110Z" />
-          <path d="M0 60L90 110L40 200L0 170Z" />
-          <path d="M40 200L90 110L230 150L150 240L40 200Z" />
-          <path d="M190 40L320 0L230 150" />
-          <path d="M230 150L320 90L360 190L150 240" />
-        </g>
-        <g fill="#7ceccb">
-          <circle cx="90" cy="110" r="2.5" />
-          <circle cx="230" cy="150" r="2.5" />
-          <circle cx="40" cy="200" r="2.5" />
-        </g>
-      </svg>
-      {/* circuit traces — bottom-right */}
-      <svg className="absolute bottom-0 right-0 w-[420px] h-[380px] opacity-[0.22]" viewBox="0 0 420 380" fill="none" aria-hidden>
-        <g stroke="#3ec9a7" strokeWidth="1">
-          <path d="M420 40h-90v50h-60" />
-          <path d="M420 120h-50v70h-80v60" />
-          <path d="M290 0v60h60" />
-          <path d="M420 220h-110" />
-          <path d="M250 380v-60h70" />
-          <path d="M180 380v-40h-40" />
-        </g>
-        <g fill="#7ceccb">
-          <circle cx="270" cy="90" r="2.5" />
-          <circle cx="290" cy="250" r="2.5" />
-          <circle cx="310" cy="60" r="2.5" />
-          <circle cx="250" cy="320" r="2.5" />
-          <circle cx="140" cy="340" r="2.5" />
-        </g>
-        <path d="M420 300l-60-60" stroke="#3ec9a7" strokeWidth="1" />
-      </svg>
-    </>
-  );
-}
-
-function ReferenceBackdrop() {
-  const streaks = useMemo(
-    () => [
-      { top: '12%', left: '-12%', w: '70%', o: 0.06, d: 16 },
-      { top: '38%', left: '30%', w: '80%', o: 0.08, d: 20 },
-      { top: '70%', left: '-6%', w: '64%', o: 0.05, d: 14 },
-    ],
-    [],
-  );
-  return (
-    <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden>
-      {/* base — the reference's deep teal-slate */}
-      <div
-        className="absolute inset-0"
-        style={{ background: 'linear-gradient(158deg, #1e2f2b 0%, #14241f 42%, #0b1713 100%)' }}
-      />
-      {/* diagonal light streaks */}
-      {streaks.map((s, i) => (
-        <motion.div
-          key={i}
-          className="absolute h-40 -rotate-[24deg]"
-          style={{
-            top: s.top,
-            left: s.left,
-            width: s.w,
-            background: `linear-gradient(90deg, transparent, rgba(190,242,180,${s.o}) 45%, rgba(45,212,191,${s.o * 0.9}) 60%, transparent)`,
-          }}
-          animate={{ x: [0, 34, 0], opacity: [0.75, 1, 0.75] }}
-          transition={{ duration: s.d, repeat: Infinity, ease: 'easeInOut' }}
-        />
-      ))}
-      {/* lime-green glow — top left */}
-      <div
-        className="absolute -top-24 left-[4%] w-[30rem] h-[30rem] rounded-full blur-3xl"
-        style={{ background: 'radial-gradient(circle, rgba(74,222,128,0.28) 0%, transparent 68%)' }}
-      />
-      {/* teal glow — bottom right */}
-      <div
-        className="absolute bottom-[-6rem] right-[-4rem] w-[26rem] h-[26rem] rounded-full blur-3xl"
-        style={{ background: 'radial-gradient(circle, rgba(45,212,191,0.20) 0%, transparent 70%)' }}
-      />
-      <MeshBackdrop />
-      {/* vignette */}
-      <div
-        className="absolute inset-0"
-        style={{ background: 'radial-gradient(ellipse at 50% 42%, transparent 0%, rgba(5,12,9,0.55) 78%)' }}
-      />
-    </div>
-  );
-}
+const LOGIN_ARTWORK_URL =
+  'https://hebbkx1anhila5yf.public.blob.vercel-storage.com/Screenshot%202026-12-06%20210444-E6lNXrVSvfJqjnPX1P9Og25ebJOyDA.png';
 
 // ─── segmented one-time-code input ──────────────────────────────────────────
 
@@ -200,13 +108,6 @@ function IdentifierIcon({ value }: { value: string }) {
   return <AtSign className="w-4 h-4 text-[#34d399]/60" />;
 }
 
-const FEATURES = [
-  { icon: Mail, label: 'Instant fulfill' },
-  { icon: ShieldCheck, label: 'Scan audit' },
-  { icon: Send, label: 'Neural ops' },
-  { icon: KeyRound, label: 'Adaptation' },
-];
-
 type LoginMode = 'identifier' | 'code' | 'password' | 'twofactor' | 'bootstrap' | 'rotate';
 
 const GREEN_BUTTON =
@@ -283,6 +184,7 @@ export default function Login() {
       if (cancelled) return;
       setBootstrapStatus(status);
       setMode((m) => (m === 'identifier' && status.bootstrap_required ? 'bootstrap' : m));
+      if (status.bootstrap_required) setUsername((u) => u || TELEGRAM_ADMIN_HANDLE);
 
       const cloud = await listCloudWarehouses();
       if (cancelled) return;
@@ -575,60 +477,33 @@ export default function Login() {
   const isCodeEntry = mode === 'code' || mode === 'twofactor';
 
   return (
-    <div className="relative min-h-[100dvh] w-full overflow-hidden text-white">
-      <ReferenceBackdrop />
+    <main className="flex min-h-[100dvh] w-full items-center justify-center bg-[#0b1713] px-3 py-6 text-white">
+      <div className="relative aspect-[481/717] w-full max-w-[481px] shrink-0">
+        <img
+          src={LOGIN_ARTWORK_URL}
+          alt="YESI-WMS logo and sign-in artwork"
+          fetchPriority="high"
+          className="absolute inset-0 h-full w-full object-cover"
+        />
 
-      {/* feature chips — reference's top row */}
-      <motion.div
-        initial={{ opacity: 0, y: -8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.15, duration: 0.5 }}
-        className="absolute top-5 left-1/2 -translate-x-1/2 z-10 flex gap-2"
-      >
-        {FEATURES.map((f) => (
-          <div
-            key={f.label}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-white/10 bg-white/[0.04] backdrop-blur-sm text-[10px] text-white/55"
-          >
-            <f.icon className="w-3 h-3 text-[#34d399]" />
-            {f.label}
-          </div>
-        ))}
-      </motion.div>
-
-      {/* © footer — reference bottom-left */}
-      <motion.p
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.6, duration: 0.6 }}
-        className="absolute bottom-5 left-6 z-10 text-[13px] text-white/40 select-none"
-      >
-        © 2024 - 2026
-      </motion.p>
-
-      {/* centre column */}
-      <div className="relative z-10 flex min-h-[100dvh] flex-col items-center justify-center px-4 py-14">
-        <motion.div
+        <motion.section
           initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-          className="w-full max-w-[400px] flex flex-col items-center"
+          aria-labelledby="login-heading"
+          className="absolute left-[16.2%] right-[16.2%] top-[46.7%]"
         >
-          {/* brand */}
-          <YesiLogo size={116} />
-          <YesiWordmark className="text-[42px] leading-tight mt-2" />
 
-          {/* glass card */}
           <motion.div
             animate={shake ? { x: [0, -10, 10, -8, 8, 0] } : { x: 0 }}
             transition={{ duration: 0.45 }}
-            className="w-full mt-7 rounded-[20px] border border-[#9ce3c2]/[0.14] backdrop-blur-xl px-6 py-7 sm:px-7"
+            className="rounded-[14px] border border-[#34d399]/35 px-4 py-5 sm:px-5"
             style={{
-              background: 'linear-gradient(168deg, rgba(22,38,34,0.62) 0%, rgba(13,24,20,0.68) 100%)',
-              boxShadow: '0 24px 48px rgba(3,10,7,0.55), inset 0 1px 0 rgba(255,255,255,0.07)',
+              background: 'linear-gradient(168deg, rgba(14,30,25,0.97) 0%, rgba(8,18,15,0.98) 100%)',
+              boxShadow: '0 24px 48px rgba(3,10,7,0.55), inset 0 1px 0 rgba(255,255,255,0.06)',
             }}
           >
-            <h1 className="text-[26px] font-semibold tracking-tight text-white mb-5">{heading}</h1>
+            <h1 id="login-heading" className="text-2xl font-semibold tracking-tight text-white mb-4">{heading}</h1>
 
             {mode === 'identifier' && (
               <form onSubmit={handleGetCode} className="space-y-4">
@@ -674,15 +549,9 @@ export default function Login() {
                   </span>
                 </motion.button>
 
-                <p className="text-[11px] text-white/35 text-center">
-                  We&apos;ll send a one-time code by Telegram bot or e-mail. No password needed.
+                <p className="text-[11px] text-white/45 text-center leading-relaxed">
+                  {`One-time code from @${TELEGRAM_BOT_USERNAME} on Telegram or by e-mail. No password needed.`}
                 </p>
-
-                <div className="flex items-center gap-3 pt-1">
-                  <span className="h-px flex-1 bg-white/10" />
-                  <span className="text-[10px] uppercase tracking-wider text-white/30">or</span>
-                  <span className="h-px flex-1 bg-white/10" />
-                </div>
 
                 <button
                   type="button"
@@ -870,7 +739,7 @@ export default function Login() {
                 <div>
                   <FieldLabel>New administrator username</FieldLabel>
                   <input type="text" autoComplete="username" autoFocus value={username} onChange={(e) => setUsername(e.target.value)} placeholder="floor.admin" pattern="[A-Za-z0-9._-]{3,32}" className={`${FIELD_CLASS} font-mono`} />
-                  <p className="text-[10px] text-white/30 mt-1 ml-0.5">3-32 characters: letters, digits, dot, dash, underscore.</p>
+                  <p className="text-[10px] text-white/30 mt-1 ml-0.5">{`3-32 characters: letters, digits, dot, dash, underscore. Use your Telegram handle (@${TELEGRAM_ADMIN_HANDLE}) so one-time codes reach you.`}</p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -1019,21 +888,13 @@ export default function Login() {
               </form>
             )}
 
-            <div className="mt-6 pt-4 border-t border-white/[0.07]">
-              <p className="text-[10px] text-center text-white/25 font-mono tracking-wide">
-                <span className="text-[#34d399]/70">{WMS_TENANT_CODE}</span>
-                <span className="mx-2 text-white/15">·</span>
-                Warehouse Fulfillment Tool
-              </p>
-            </div>
           </motion.div>
 
-          {/* codeHint footer (context line under card) */}
           {codeHint && !isCodeEntry && (
-            <p className="text-[11px] text-white/35 mt-3 text-center max-w-[360px]">{codeHint}</p>
+            <p className="mt-3 text-center text-[11px] text-white/45">{codeHint}</p>
           )}
-        </motion.div>
+        </motion.section>
       </div>
-    </div>
+    </main>
   );
 }
