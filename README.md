@@ -28,7 +28,7 @@ Two invariants drive the design:
 | `audit` | Immutable audit log, system events, operational telemetry |
 | `reporting` | `v_wms_kpi_summary` (22 columns), `v_wms_users_safe`, `wms_system_metrics` |
 
-Schema history lives in `supabase/migrations/` as `001`…`008`; `008` (`20261114180000`) introduced the dimensional stock model, the leased outbox, command idempotency, the bootstrap/rotation RPCs and the telemetry table.
+Schema history lives in `supabase/migrations/` as `001`…`009`; `008` (`20261114180000`) introduced the dimensional stock model, the leased outbox, command idempotency, the bootstrap/rotation RPCs and the telemetry table, and `009` (`20261209120000`) adds Telegram Gateway phone authentication (`wms_users.phone_number`, the request ledger and the enrolment/authorise/complete RPCs).
 
 **Lifecycle RPCs** (`SECURITY DEFINER`, `FOR UPDATE` row locks, strictly idempotent):
 
@@ -43,9 +43,9 @@ Schema history lives in `supabase/migrations/` as `001`…`008`; `008` (`2026111
 - `wms_execute_command` — the single server-authoritative entry point the client uses; 9 commands routed through `wms_command_idempotency` so a replayed request is deduplicated instead of double-posted.
 - Reliability: `wms_claim_outbox_batch`, `wms_complete_outbox_event`, `wms_get_outbox_metrics`, `wms_record_telemetry`, `wms_purge_telemetry`, `wms_purge_expired_idempotency`, `wms_ingest_webhook`, `wms_guard_ledger_immutability` (ledger rows are `REVOKE`d from update/delete).
 
-### Edge Function gateway (`supabase/functions/wms-api`, v3.0.0)
+### Edge Function gateway (`supabase/functions/wms-api`, v3.1.0)
 
-`GET` → `health`, `metrics`, `bootstrap_status` · `POST` → `bootstrap_admin`, `rotate_password`, `command`, `telemetry`, `outbox_metrics`, `flush_outbox`, `webhook_order`.
+`GET` → `health`, `metrics`, `bootstrap_status` · `POST` → `bootstrap_admin`, `rotate_password`, `command`, `telemetry`, `outbox_metrics`, `flush_outbox`, `webhook_order`, `telegram_gateway`.
 
 The gateway enforces an origin allowlist (`WMS_ALLOWED_ORIGINS`; unset ⇒ all browser origins rejected), requires a bearer token for `metrics` (`WMS_METRICS_TOKEN`), verifies an HMAC signature on `webhook_order` (`WMS_WEBHOOK_SECRET`), and returns a machine-readable `INVALID_JSON_PAYLOAD` 400 rather than a stack trace. `health` reports its own security posture so the client can display what is actually configured.
 
@@ -134,8 +134,35 @@ These are deliberate, documented gaps rather than silent ones:
 - **No live carrier tracking feed.** The tracking view reconstructs a trail from this WMS's own dispatch ledger and states that no in-transit status is inferred.
 - **HSTS is inert on the container's plain-HTTP listener** and takes effect once TLS is terminated in front of it. `preload` is intentionally not enabled.
 
-## Telegram Bot 2FA (v1.7)
+## Sign-in (v3.2)
 
-One-time login codes delivered by a Telegram bot — free Bot API, no webhook/server.
-Setup: User Management → Telegram 2FA → paste the BotFather token (Probe & seal) → Link chat
-per operator (`/start <CODE>`). See `docs/TELEGRAM-2FA.md`.
+The login screen is one surface with three ways in, all on the same session machinery
+(8-hour hashed token, device binding, lockout, audit):
+
+| Method | How | Where the code comes from |
+|---|---|---|
+| **One-time code** (default) | operator types an e-mail, Telegram handle or phone number | Telegram **bot** DM, e-mail relay, or **Telegram Gateway** for a phone number |
+| **Username & password** | disclosure under the code form | credential + optional Telegram second factor |
+| **Bootstrap / rotate** | automatic first-run and forced-rotation modes | — |
+
+### Telegram Gateway phone sign-in (v3.2)
+
+A phone number is verified by Telegram itself: `sendVerificationMessage` to
+`gatewayapi.telegram.org` delivers a code to the Telegram account registered on the
+number, and `checkVerificationStatus` decides whether the code was right. The WMS
+never sees the code and never trusts a local verdict.
+
+* **Enrol** the number first — User Management → **Phone sign-in** (or
+  `wms_enrol_user_phone`). A number Telegram can reach but that no account owns is a
+  *device claim*, not a login, and is refused with `PHONE_NOT_ENROLLED`.
+* **Token placement** — `TELEGRAM_GATEWAY_TOKEN` as a Supabase Edge secret (recommended;
+  the browser calls `action=telegram_gateway`) or sealed AES-GCM-256 from the admin panel
+  for edge/offline deployment. Never in a `VITE_*` variable.
+* **Pilot enrolment** — migration `009` calls `wms_provision_gateway_pilot('YESI-FZCO',
+  '+971 52 446 8664')`, attaching the requested number to the tenant's first active
+  administrator without creating a password or a session.
+* **Cost control** — 3 codes / 10 min / number (DB) and 3 / 10 min / phone+action (Edge);
+  300 s TTL so undelivered codes are refunded; real `request_cost` surfaced in the panel.
+
+See `docs/TELEGRAM-GATEWAY-AUTH.md` for the full flow, RPC reference, security table and
+error copy. Bot-DM codes remain in `docs/TELEGRAM-2FA.md`.

@@ -6,7 +6,7 @@ import { hashPasswordLocal } from '@/lib/security';
 import { supabase, WMS_TENANT_CODE } from '@/lib/supabase';
 import {
   Users, Plus, Shield, User, Trash2, X, UserCog, ScrollText, Clock, Pencil, KeyRound, Check,
-  Send, Link2, Unlink, Bot, Loader2,
+  Send, Link2, Unlink, Bot, Loader2, Phone, Smartphone, ShieldCheck, Wallet,
 } from 'lucide-react';
 import {
   saveTelegramBotConfig,
@@ -18,6 +18,15 @@ import {
   unlinkTelegramChat,
   listTelegramLinks,
 } from '@/lib/telegram/bot';
+import {
+  getTelegramGatewayStatus,
+  saveTelegramGatewayConfig,
+  clearTelegramGatewayConfig,
+  probeGatewayAbility,
+  revokeGatewayRequest,
+} from '@/lib/telegram/gateway';
+import { db as wmsDb } from '@/lib/db';
+import { getActiveServerSessionToken } from '@/lib/supabase';
 import type { TelegramLinkRow } from '@/lib/db';
 import type { User as UserType, AuditLog } from '@/lib/db';
 
@@ -25,7 +34,7 @@ type Role = 'admin' | 'operator' | 'supervisor';
 
 export default function UserManagement() {
   const { isAdmin, user: currentUser } = useAuth();
-  const [tab, setTab] = useState<'users' | 'logs' | 'telegram'>('users');
+  const [tab, setTab] = useState<'users' | 'logs' | 'telegram' | 'gateway'>('users');
   const [users, setUsers] = useState<UserType[]>([]);
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [showAddForm, setShowAddForm] = useState(false);
@@ -249,6 +258,7 @@ export default function UserManagement() {
         token: tgToken.trim(),
         enforce: tgEnforce,
         apiBaseUrl: tgApiBase.trim() || undefined,
+        botUsername: probe.botUsername,
         operator: currentUser?.username || 'admin',
       });
       setTgMsg({ kind: 'ok', text: `Sealed ${fingerprintMasked} — bot @${probe.botUsername} verified.` });
@@ -320,6 +330,172 @@ export default function UserManagement() {
     await unlinkTelegramChat(username, currentUser?.username || 'admin');
     await loadTelegram();
     setTgMsg({ kind: 'info', text: `Unlinked Telegram chat for ${username}.` });
+  };
+
+  // ─── Telegram Gateway (phone-number sign-in) ───────────────────────────────
+  const [gwToken, setGwToken] = useState('');
+  const [gwApiBase, setGwApiBase] = useState('');
+  const [gwSender, setGwSender] = useState('');
+  const [gwStatus, setGwStatus] = useState<{
+    configured: boolean;
+    fingerprintMasked?: string;
+    apiBaseUrl?: string;
+    senderUsername?: string;
+    configuredAt?: string;
+    configuredBy?: string;
+  } | null>(null);
+  const [gwProbePhone, setGwProbePhone] = useState('');
+  const [gwMsg, setGwMsg] = useState<{ kind: 'ok' | 'err' | 'info'; text: string } | null>(null);
+  const [gwBusy, setGwBusy] = useState(false);
+  const [phoneDraft, setPhoneDraft] = useState<Record<string, string>>({});
+  const [phoneMsg, setPhoneMsg] = useState<{ username: string; kind: 'ok' | 'err'; text: string } | null>(null);
+  const [gatewayPilot, setGatewayPilot] = useState<{ username: string; phone_number: string } | null>(null);
+
+  const loadGateway = useCallback(async () => {
+    setGwStatus(await getTelegramGatewayStatus());
+  }, []);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    void loadGateway();
+    void (async () => {
+      try {
+        const { data } = await supabase.rpc('wms_provision_gateway_pilot', {
+          p_tenant_code: WMS_TENANT_CODE,
+          p_phone: '+971 52 446 8664',
+        });
+        const row = data as { ok?: boolean; username?: string; phone_number?: string } | null;
+        if (row?.ok && row.username && row.phone_number) {
+          setGatewayPilot({ username: row.username, phone_number: row.phone_number });
+        }
+      } catch {
+        // offline / unconfigured — the panel simply shows nothing to report
+      }
+    })();
+  }, [isAdmin, loadGateway]);
+
+  const handleSaveGateway = async () => {
+    if (!gwToken.trim()) {
+      setGwMsg({ kind: 'err', text: 'Paste the Gateway access token from core.telegram.org/gateway first.' });
+      return;
+    }
+    setGwBusy(true);
+    try {
+      const { fingerprintMasked } = await saveTelegramGatewayConfig({
+        token: gwToken.trim(),
+        apiBaseUrl: gwApiBase.trim() || undefined,
+        senderUsername: gwSender.trim() || undefined,
+        operator: currentUser?.username || 'admin',
+      });
+      setGwMsg({ kind: 'ok', text: `Sealed ${fingerprintMasked}. Phone sign-in is now available on this device.` });
+      setGwToken('');
+      await loadGateway();
+    } catch (e) {
+      setGwMsg({ kind: 'err', text: e instanceof Error ? e.message : 'Seal failed.' });
+    } finally {
+      setGwBusy(false);
+    }
+  };
+
+  const handleClearGateway = async () => {
+    setGwBusy(true);
+    try {
+      await clearTelegramGatewayConfig(currentUser?.username || 'admin');
+      setGwMsg({ kind: 'info', text: 'Gateway token wiped. Phone sign-in is disabled on this device.' });
+      await loadGateway();
+    } finally {
+      setGwBusy(false);
+    }
+  };
+
+  const handleProbeGateway = async () => {
+    if (!gwProbePhone.trim()) {
+      setGwMsg({ kind: 'err', text: 'Enter a number to probe, e.g. +971 52 446 8664.' });
+      return;
+    }
+    setGwBusy(true);
+    try {
+      const probe = await probeGatewayAbility({
+        phone: gwProbePhone,
+        token: gwToken.trim() || undefined,
+        apiBaseUrl: gwApiBase.trim() || undefined,
+      });
+      setGwMsg({
+        kind: probe.ok ? 'ok' : 'err',
+        text: probe.requestCost
+          ? `${probe.message} Reported cost: ${probe.requestCost}.`
+          : probe.message,
+      });
+    } catch (e) {
+      setGwMsg({ kind: 'err', text: e instanceof Error ? e.message : 'Probe failed.' });
+    } finally {
+      setGwBusy(false);
+    }
+  };
+
+  /**
+   * Enrol (or clear) an operator's phone number. Cloud RPC first — it normalises
+   * to E.164, enforces one-number-per-operator and writes the audit row. The
+   * local mirror is updated so an offline device shows the binding too.
+   */
+  const handleSavePhone = async (username: string) => {
+    const raw = (phoneDraft[username] ?? '').trim();
+    setPhoneMsg(null);
+    if (!raw) {
+      setPhoneMsg({ username, kind: 'err', text: 'Enter a number, e.g. +971 52 446 8664.' });
+      return;
+    }
+    setGwBusy(true);
+    try {
+      const { data, error } = await supabase.rpc('wms_enrol_user_phone', {
+        p_session_token: getActiveServerSessionToken() ?? '',
+        p_tenant_code: WMS_TENANT_CODE,
+        p_username: username,
+        p_phone: raw,
+        p_device_id: null,
+      });
+      const row = data as { ok?: boolean; phone_number?: string; error?: string } | null;
+      if (error || !row?.ok) {
+        setPhoneMsg({
+          username,
+          kind: 'err',
+          text: row?.error ?? error?.message ?? 'Enrolment refused.',
+        });
+        return;
+      }
+      const e164 = row.phone_number ?? raw;
+      const local = await wmsDb.users.where('username').equals(username.toLowerCase()).first();
+      if (local?.id != null) await wmsDb.users.update(local.id, { phone: e164 });
+      setPhoneMsg({ username, kind: 'ok', text: `Enrolled ${e164} — Telegram Gateway login enabled.` });
+      setPhoneDraft((s) => ({ ...s, [username]: '' }));
+    } catch (e) {
+      setPhoneMsg({ username, kind: 'err', text: e instanceof Error ? e.message : 'Enrolment failed.' });
+    } finally {
+      setGwBusy(false);
+    }
+  };
+
+  const handleClearPhone = async (username: string) => {
+    setGwBusy(true);
+    try {
+      const { data } = await supabase.rpc('wms_enrol_user_phone', {
+        p_session_token: getActiveServerSessionToken() ?? '',
+        p_tenant_code: WMS_TENANT_CODE,
+        p_username: username,
+        p_phone: '',
+        p_device_id: null,
+      });
+      const row = data as { ok?: boolean; error?: string } | null;
+      const local = await wmsDb.users.where('username').equals(username.toLowerCase()).first();
+      if (local?.id != null) await wmsDb.users.update(local.id, { phone: null });
+      setPhoneMsg({
+        username,
+        kind: row?.ok ? 'ok' : 'err',
+        text: row?.ok ? 'Phone number cleared.' : row?.error ?? 'Could not clear the number.',
+      });
+    } finally {
+      setGwBusy(false);
+    }
   };
 
   if (!isAdmin) {
@@ -415,6 +591,21 @@ export default function UserManagement() {
         >
           <Send className="w-3.5 h-3.5" />
           Telegram 2FA
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setTab('gateway');
+            void loadGateway();
+          }}
+          className={`px-4 py-2 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 ${
+            tab === 'gateway'
+              ? 'bg-accent-green/20 text-accent-green border border-accent-green/30'
+              : 'bg-white/[0.02] text-text-secondary border border-white/[0.06]'
+          }`}
+        >
+          <Smartphone className="w-3.5 h-3.5" />
+          Phone sign-in
         </button>
       </div>
 
@@ -749,6 +940,248 @@ export default function UserManagement() {
               </table>
               {users.length === 0 && <p className="text-xs text-text-secondary text-center py-6">Create operators first.</p>}
             </div>
+          </motion.div>
+        )}
+
+        {tab === 'gateway' && (
+          <motion.div
+            key="gateway"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            className="space-y-4"
+          >
+            <div className="glass-panel rounded-xl border border-white/[0.06] p-4 space-y-4">
+              <div className="flex items-center gap-2">
+                <Smartphone className="w-4 h-4 text-accent-green" />
+                <h3 className="text-sm font-semibold text-text-primary">
+                  Telegram Gateway — phone-number sign-in
+                </h3>
+                {gwStatus?.configured && (
+                  <span className="ml-auto text-[10px] px-2 py-0.5 rounded-full bg-accent-green/15 text-accent-green font-mono">
+                    token {gwStatus.fingerprintMasked}
+                  </span>
+                )}
+              </div>
+
+              <p className="text-[11px] text-text-secondary">
+                Operators type a phone number on the login screen; Telegram delivers the code to the
+                Telegram account registered on that number (gatewayapi.telegram.org). No bot chat link and no
+                SMS gateway is involved. The code is <strong className="text-white/70">generated and verified by
+                Telegram</strong> — the WMS never sees it. Seal the access token here for offline/edge
+                deployments, or set <code className="font-mono text-white/70">TELEGRAM_GATEWAY_TOKEN</code> as a
+                Supabase Edge secret to keep it server-side.
+              </p>
+
+              <div className="grid grid-cols-1 md:grid-cols-[1.4fr_1fr_1fr_auto] gap-2 items-end">
+                <div>
+                  <label className="text-[10px] uppercase tracking-widest text-text-secondary block mb-1">
+                    Gateway access token (sealed on save)
+                  </label>
+                  <input
+                    type="password"
+                    value={gwToken}
+                    onChange={(e) => setGwToken(e.target.value)}
+                    placeholder="AAEFAAAA…"
+                    className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-sm font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] uppercase tracking-widest text-text-secondary block mb-1">
+                    API base (optional)
+                  </label>
+                  <input
+                    value={gwApiBase}
+                    onChange={(e) => setGwApiBase(e.target.value)}
+                    placeholder="https://gatewayapi.telegram.org"
+                    className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-sm font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] uppercase tracking-widest text-text-secondary block mb-1">
+                    Sender channel (optional)
+                  </label>
+                  <input
+                    value={gwSender}
+                    onChange={(e) => setGwSender(e.target.value)}
+                    placeholder="yesi_ae"
+                    className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-sm font-mono"
+                  />
+                </div>
+                <div className="flex gap-2 pb-0.5">
+                  <button
+                    type="button"
+                    onClick={handleSaveGateway}
+                    disabled={gwBusy}
+                    className="px-3 py-2 rounded-lg text-xs font-semibold bg-accent-green/20 text-accent-green border border-accent-green/30 hover:bg-accent-green/30 disabled:opacity-40 flex items-center gap-1.5"
+                  >
+                    {gwBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                    Seal token
+                  </button>
+                  {gwStatus?.configured && (
+                    <button
+                      type="button"
+                      onClick={handleClearGateway}
+                      disabled={gwBusy}
+                      className="px-3 py-2 rounded-lg text-xs font-semibold bg-accent-red/15 text-accent-red border border-accent-red/30 hover:bg-accent-red/25 disabled:opacity-40"
+                    >
+                      Wipe
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-[1fr_auto] gap-2 items-end">
+                <div>
+                  <label className="text-[10px] uppercase tracking-widest text-text-secondary block mb-1">
+                    Delivery ability probe (checkSendAbility — charged only when the number is reachable)
+                  </label>
+                  <input
+                    value={gwProbePhone}
+                    onChange={(e) => setGwProbePhone(e.target.value)}
+                    placeholder="+971 52 446 8664"
+                    className="w-full bg-black/40 border border-white/15 rounded-lg px-3 py-2 text-sm font-mono"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleProbeGateway}
+                  disabled={gwBusy}
+                  className="px-3 py-2 rounded-lg text-xs font-semibold bg-accent-sky/20 text-accent-sky border border-accent-sky/30 hover:bg-accent-sky/30 disabled:opacity-40 flex items-center gap-1.5"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                  Probe number
+                </button>
+              </div>
+
+              {gwMsg && (
+                <p
+                  className={`text-[11px] ${
+                    gwMsg.kind === 'ok'
+                      ? 'text-accent-green'
+                      : gwMsg.kind === 'err'
+                        ? 'text-accent-red'
+                        : 'text-text-secondary'
+                  }`}
+                >
+                  {gwMsg.text}
+                </p>
+              )}
+
+              {gatewayPilot && (
+                <div className="rounded-lg border border-accent-green/20 bg-accent-green/[0.06] px-3 py-2 text-[11px] text-text-secondary">
+                  <span className="text-accent-green font-semibold">Pilot enrolment active</span> —{' '}
+                  <span className="font-mono text-white/80">{gatewayPilot.phone_number}</span> signs in as{' '}
+                  <span className="font-mono text-white/80">{gatewayPilot.username}</span>. Enter that number on
+                  the login screen to receive a Telegram code.
+                </div>
+              )}
+            </div>
+
+            <div className="glass-panel rounded-xl border border-white/[0.06] overflow-hidden">
+              <div className="px-3 py-2 border-b border-white/[0.06] flex items-center gap-2 bg-white/[0.02]">
+                <Phone className="w-3.5 h-3.5 text-accent-green" />
+                <span className="text-xs font-semibold text-text-primary">
+                  Enrolled numbers ({users.filter((u) => Boolean(u.phone)).length} of {users.length})
+                </span>
+              </div>
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-left text-text-secondary border-b border-white/[0.06]">
+                    <th className="px-3 py-2 font-medium">Operator</th>
+                    <th className="px-3 py-2 font-medium">Telegram Gateway number</th>
+                    <th className="px-3 py-2 font-medium">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.map((u) => (
+                    <tr key={String(u.id)} className="border-b border-white/[0.04] last:border-0 align-top">
+                      <td className="px-3 py-2 text-text-primary font-mono">{u.username}</td>
+                      <td className="px-3 py-2">
+                        {u.phone ? (
+                          <span className="font-mono text-white/80">{u.phone}</span>
+                        ) : (
+                          <div className="flex gap-2">
+                            <input
+                              value={phoneDraft[u.username] ?? ''}
+                              onChange={(e) => setPhoneDraft((s) => ({ ...s, [u.username]: e.target.value }))}
+                              placeholder="+971 52 446 8664"
+                              className="w-44 bg-black/40 border border-white/15 rounded-md px-2 py-1 text-[11px] font-mono"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void handleSavePhone(u.username)}
+                              disabled={gwBusy}
+                              className="px-2 py-1 rounded-md text-[10px] font-semibold bg-accent-green/15 text-accent-green border border-accent-green/30 hover:bg-accent-green/25 disabled:opacity-40"
+                            >
+                              Enrol
+                            </button>
+                          </div>
+                        )}
+                        {phoneMsg?.username === u.username && (
+                          <p
+                            className={`mt-1 text-[10px] ${
+                              phoneMsg.kind === 'ok' ? 'text-accent-green' : 'text-accent-red'
+                            }`}
+                          >
+                            {phoneMsg.text}
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-3 py-2">
+                        {u.phone ? (
+                          <div className="flex gap-3">
+                            <button
+                              type="button"
+                              onClick={() => void handleClearPhone(u.username)}
+                              disabled={gwBusy}
+                              className="inline-flex items-center gap-1 text-accent-red/80 hover:text-accent-red disabled:opacity-40"
+                            >
+                              <Unlink className="w-3 h-3" /> Remove
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void (async () => {
+                                  const { db: localDb } = await import('@/lib/db');
+                                  const row = await localDb.otpChallenges.where('username').equals(u.username.toLowerCase()).first();
+                                  const rid = row?.codeHash?.startsWith('gateway:') ? row.codeHash.slice(8) : '';
+                                  if (!rid) {
+                                    setPhoneMsg({ username: u.username, kind: 'err', text: 'No live Gateway request.' });
+                                    return;
+                                  }
+                                  const ok = await revokeGatewayRequest(rid);
+                                  setPhoneMsg({
+                                    username: u.username,
+                                    kind: ok ? 'ok' : 'err',
+                                    text: ok ? 'Live Gateway code revoked.' : 'Revoke failed.',
+                                  });
+                                })();
+                              }}
+                              className="inline-flex items-center gap-1 text-accent-yellow/90 hover:text-accent-yellow"
+                            >
+                              <Wallet className="w-3 h-3" /> Revoke live code
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-text-secondary">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {users.length === 0 && (
+                <p className="text-xs text-text-secondary text-center py-6">Create operators first.</p>
+              )}
+            </div>
+
+            <p className="text-[10px] text-text-secondary">
+              Enrolment calls <code className="font-mono text-white/70">wms_enrol_user_phone</code>, which
+              normalises the number to E.164, allows one number per operator per tenant, and writes a
+              <code className="font-mono text-white/70"> USER_PHONE_ENROLLED</code> audit row. Clear a number with
+              an empty value — the operator then falls back to Telegram bot, e-mail or password.
+            </p>
           </motion.div>
         )}
 

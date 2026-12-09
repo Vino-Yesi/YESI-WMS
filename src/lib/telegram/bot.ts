@@ -38,6 +38,8 @@ export async function saveTelegramBotConfig(input: {
   enforce: boolean;
   apiBaseUrl?: string;
   operator: string;
+  /** @handle from the getMe probe — shown to operators on the login screen */
+  botUsername?: string;
 }): Promise<{ fingerprintMasked: string }> {
   const token = input.token.trim();
   if (!/^\d{6,}:[A-Za-z0-9_-]{20,}$/.test(token)) {
@@ -51,6 +53,7 @@ export async function saveTelegramBotConfig(input: {
     tokenFingerprint,
     enforce: input.enforce,
     apiBaseUrl: input.apiBaseUrl?.trim() || undefined,
+    botUsername: input.botUsername?.replace(/^@/, '') || undefined,
     configuredAt: new Date().toISOString(),
     configuredBy: input.operator,
   };
@@ -81,6 +84,7 @@ export async function getTelegramBotConfigStatus(): Promise<{
   fingerprintMasked?: string;
   enforce?: boolean;
   apiBaseUrl?: string;
+  botUsername?: string;
   configuredBy?: string;
   configuredAt?: string;
 }> {
@@ -93,6 +97,7 @@ export async function getTelegramBotConfigStatus(): Promise<{
       fingerprintMasked: stored.tokenFingerprint?.masked,
       enforce: stored.enforce,
       apiBaseUrl: stored.apiBaseUrl || TELEGRAM_DEFAULT_API_BASE,
+      botUsername: stored.botUsername,
       configuredBy: stored.configuredBy,
       configuredAt: stored.configuredAt,
     };
