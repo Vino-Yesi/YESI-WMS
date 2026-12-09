@@ -830,8 +830,12 @@ export interface OtpChallengeRow {
   consumedAt: string | null;
   /** last send outcome for UI diagnostics ('sent' | 'send_failed') */
   lastSendStatus: string;
-  /** v3.1 — delivery channel of the active challenge (last-issued wins) */
-  channel?: 'telegram' | 'email';
+  /**
+   * v3.1 — delivery channel of the active challenge (last-issued wins).
+   * v3.2 adds 'gateway': the code was generated and is verified by the Telegram
+   * Gateway API, and `codeHash` holds `gateway:<request_id>` instead of a hash.
+   */
+  channel?: 'telegram' | 'email' | 'gateway';
   /** masked destination hint for the login screen (never the raw address) */
   destination?: string;
 }

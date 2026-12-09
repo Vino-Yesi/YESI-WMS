@@ -1,19 +1,20 @@
 /**
- * Identifier classification for OTP-first login (v3.1).
+ * Identifier classification for OTP-first login (v3.2).
  *
  * The sign-in box accepts three shapes of identifier — an e-mail address, a
  * Telegram handle, or a phone number — and maps each to the delivery channel:
  *
  *   ops@yesi.ae          → email channel (SMTP relay)
  *   @vino / vino         → telegram channel (YESI-WMS bot DM to the linked chat)
- *   +971 50 123 4567     → phone (resolved against linked telegram chats; bots
- *                          cannot discover a chat from a phone number alone,
- *                          so an operator link must exist)
+ *   +971 50 123 4567     → gateway channel (Telegram Gateway API: the code is
+ *                          delivered to the Telegram account registered on that
+ *                          number — no prior chat link required), falling back
+ *                          to a linked bot chat when Gateway is not configured
  *
  * Everything here is pure so the login policy is trivially unit-testable.
  */
 
-export type OtpChannel = 'telegram' | 'email';
+export type OtpChannel = 'telegram' | 'email' | 'gateway';
 
 export type ClassifiedIdentifier =
   | { kind: 'email'; email: string }
@@ -24,6 +25,8 @@ export type ClassifiedIdentifier =
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 /** E.164-ish: optional +, 7–15 digits, tolerates spaces/dashes/parens inside. */
 const PHONE_RE = /^\+?[\d\s\-().]{7,20}$/;
+/** Strict E.164: + followed by 8–15 digits (Gateway API requires this shape). */
+const E164_RE = /^\+[1-9]\d{7,14}$/;
 
 function stripDiacritics(value: string): string {
   return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
@@ -60,6 +63,31 @@ export function classifyIdentifier(raw: string): ClassifiedIdentifier {
   }
 
   return { kind: 'username', name: value };
+}
+
+/**
+ * Strict E.164 normalisation for the Telegram Gateway API.
+ *
+ * `+971 52 446 8664`, `00971524468664`, `971524468664` all become
+ * `+971524468664`. Returns null when the value cannot be a real E.164 number
+ * (too short/long, non-digits, leading zero without country code).
+ */
+export function toE164(raw: string): string | null {
+  const compact = raw.replace(/[\s\-().]/g, '');
+  if (!/^\+?\d+$/.test(compact)) return null;
+  let digits = compact.replace(/^\+/, '');
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if (digits.startsWith('0')) return null; // national format — country code required
+  const candidate = `+${digits}`;
+  return E164_RE.test(candidate) ? candidate : null;
+}
+
+/** True when the string is a bare phone number (no e-mail/@handle shape). */
+export function isPhoneIdentifier(raw: string): boolean {
+  const value = raw.trim();
+  if (!value || EMAIL_RE.test(value) || value.startsWith('@')) return false;
+  const compact = value.replace(/[\s\-().]/g, '');
+  return PHONE_RE.test(value) && /^\+?\d{7,15}$/.test(compact);
 }
 
 /** The canonical operator username an identifier may resolve to. */
@@ -102,10 +130,20 @@ export function maskHandle(handle: string): string {
 
 export function maskDestination(channel: OtpChannel, destination: string): string {
   if (channel === 'email') return maskEmail(destination);
+  if (channel === 'gateway') return maskPhone(destination);
   return maskHandle(destination.startsWith('@') ? destination : `@${destination}`);
 }
 
 /** Human label used on the code-entry step. */
 export function channelLabel(channel: OtpChannel): string {
-  return channel === 'email' ? 'e-mail' : 'Telegram';
+  if (channel === 'email') return 'e-mail';
+  if (channel === 'gateway') return 'Telegram Gateway';
+  return 'Telegram';
+}
+
+/** Where the operator should look for the code (login-screen helper copy). */
+export function channelDeliveryHint(channel: OtpChannel): string {
+  if (channel === 'email') return 'Check the inbox of the e-mail address on file.';
+  if (channel === 'gateway') return 'Telegram will deliver the code to the Telegram account on that number.';
+  return 'Check the YESI-WMS bot chat in Telegram.';
 }

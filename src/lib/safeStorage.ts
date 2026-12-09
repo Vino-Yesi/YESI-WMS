@@ -15,6 +15,29 @@
 const memoryLocal = new Map<string, string>();
 const memorySession = new Map<string, string>();
 
+/**
+ * Clears the in-memory mirror as well as the native stores.
+ *
+ * The mirror exists so a blocked/quota-exhausted storage still behaves like a
+ * store; that also means `localStorage.clear()` alone would not remove a session
+ * envelope that lives in the mirror. Auth paths (and tests) use this helper so a
+ * "signed out" state is genuinely signed out.
+ */
+export function clearSafeStorage(kind?: 'local' | 'session'): void {
+  const clearOne = (k: 'local' | 'session') => {
+    (k === 'local' ? memoryLocal : memorySession).clear();
+    const native = getNativeStorage(k);
+    if (!native) return;
+    try {
+      native.clear();
+    } catch {
+      // blocked storage — mirror is already empty
+    }
+  };
+  if (kind === 'local' || !kind) clearOne('local');
+  if (kind === 'session' || !kind) clearOne('session');
+}
+
 function getNativeStorage(kind: 'local' | 'session'): Storage | null {
   if (typeof window === 'undefined') return null;
   try {

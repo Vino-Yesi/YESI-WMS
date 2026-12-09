@@ -23,9 +23,93 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
  *  - `action=telemetry` persists batched client operational metrics.
  */
 
-const VERSION = "3.0.0";
+const VERSION = "3.1.0";
 const CORS_HEADERS =
-  "authorization, x-client-info, apikey, content-type, x-tenant-code, x-warehouse-code, x-session-token, x-webhook-secret, x-yesi-signature, x-idempotency-key, x-metrics-token, x-device-id";
+  "authorization, x-client-info, apikey, content-type, x-tenant-code, x-warehouse-code, x-session-token, x-webhook-secret, x-yesi-signature, x-idempotency-key, x-metrics-token, x-device-id, x-gateway-phone";
+const TELEGRAM_GATEWAY_BASE = "https://gatewayapi.telegram.org";
+
+/**
+ * v3.1 — Telegram Gateway proxy.
+ *
+ * Login codes for phone numbers are issued by Telegram (gatewayapi.telegram.org).
+ * Keeping `TELEGRAM_GATEWAY_TOKEN` in Edge secrets means the browser bundle and
+ * IndexedDB never hold a billable credential. The proxy exposes only the four
+ * verification primitives and never echoes the token or the phone number back
+ * in error text.
+ *
+ * `send` is the only expensive branch: it is rate-limited per phone number and
+ * per client (see `gatewayRateLimit`), and it refuses anything that is not a
+ * well-formed E.164 number so the account balance cannot be burned on junk.
+ */
+
+const GATEWAY_RATE_WINDOW_MS = 10 * 60_000;
+const GATEWAY_RATE_MAX = 3;
+const gatewayRate = new Map<string, number[]>();
+
+function gatewayRateAllowed(key: string): { allowed: boolean; retryAfter: number } {
+  const now = Date.now();
+  const hits = (gatewayRate.get(key) ?? []).filter((t) => now - t < GATEWAY_RATE_WINDOW_MS);
+  if (hits.length >= GATEWAY_RATE_MAX) {
+    const retryAfter = Math.max(1, Math.ceil((GATEWAY_RATE_WINDOW_MS - (now - hits[0])) / 1000));
+    gatewayRate.set(key, hits);
+    return { allowed: false, retryAfter };
+  }
+  hits.push(now);
+  gatewayRate.set(key, hits);
+  if (gatewayRate.size > 5_000) gatewayRate.clear(); // bound memory under abuse
+  return { allowed: true, retryAfter: 0 };
+}
+
+function isE164(value: string): boolean {
+  return /^\+[1-9]\d{7,14}$/.test(value);
+}
+
+function maskPhoneForLog(phone: string): string {
+  return phone.replace(/^(\+\d{3})\d+(\d{2})$/, "$1•••••$2");
+}
+
+type GatewayAction = "send" | "check" | "revoke" | "ability";
+
+async function callTelegramGateway(
+  method: string,
+  payload: Record<string, unknown>,
+): Promise<{ status: number; data: Record<string, unknown> }> {
+  const token = (Deno.env.get("TELEGRAM_GATEWAY_TOKEN") ?? "").trim();
+  if (!token) {
+    return {
+      status: 503,
+      data: { ok: false, error: "GATEWAY_DISABLED: TELEGRAM_GATEWAY_TOKEN is not configured on this project" },
+    };
+  }
+  const base = (Deno.env.get("TELEGRAM_GATEWAY_URL") ?? TELEGRAM_GATEWAY_BASE).trim().replace(/\/+$/, "");
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12_000);
+  try {
+    const resp = await fetch(`${base}/${method}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    const data = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!data || typeof data.ok !== "boolean") {
+      return { status: 502, data: { ok: false, error: `GATEWAY_BAD_RESPONSE: HTTP ${resp.status}` } };
+    }
+    // Never let the token escape through an upstream error string.
+    if (typeof data.error === "string") data.error = data.error.split(token).join("••••");
+    return { status: resp.status, data };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "network error";
+    return { status: 504, data: { ok: false, error: `GATEWAY_UNREACHABLE: ${message.split(token).join("••••")}` } };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 
 // ---------------------------------------------------------------------------
 // Security helpers
@@ -606,6 +690,98 @@ Deno.serve(async (req: Request) => {
             latency_ms: latency(),
           },
           200,
+          corsHeaders,
+        );
+      }
+
+      // ------------------------------------------------ telegram gateway proxy
+      if (op === "telegram_gateway") {
+        const gatewayAction = String(body.gateway_action ?? "").trim() as GatewayAction;
+        const clientKey = `${deviceId || req.headers.get("x-forwarded-for") || "anon"}`;
+
+        if (gatewayAction === "send" || gatewayAction === "ability") {
+          const phone = String(body.phone_number ?? "").trim();
+          if (!isE164(phone)) {
+            return json(
+              { ok: false, error: "PHONE_INVALID: phone_number must be E.164, e.g. +971524468664" },
+              422,
+              corsHeaders,
+            );
+          }
+          const rl = gatewayRateAllowed(`${clientKey}:${gatewayAction}:${phone}`);
+          if (!rl.allowed) {
+            return json(
+              { ok: false, error: `RATE_LIMITED: retry in ${rl.retryAfter}s`, retry_after: rl.retryAfter },
+              429,
+              { ...corsHeaders, "Retry-After": String(rl.retryAfter) },
+            );
+          }
+
+          const payload: Record<string, unknown> = { phone_number: phone };
+          if (gatewayAction === "send") {
+            const ttl = Number(body.ttl ?? 300);
+            payload.ttl = Number.isFinite(ttl) ? Math.min(3600, Math.max(30, Math.floor(ttl))) : 300;
+            if (body.code_length) payload.code_length = Number(body.code_length);
+            if (body.payload) payload.payload = String(body.payload).slice(0, 128);
+            if (body.request_id) payload.request_id = String(body.request_id);
+            const sender = (Deno.env.get("TELEGRAM_GATEWAY_SENDER") ?? "").trim();
+            if (sender) payload.sender_username = sender;
+          }
+
+          const call = await callTelegramGateway(
+            gatewayAction === "send" ? "sendVerificationMessage" : "checkSendAbility",
+            payload,
+          );
+          await supabase.from("wms_audit_logs").insert({
+            tenant_id: tenantRow.id,
+            warehouse_id: whRow.id,
+            operator_name: "telegram-gateway",
+            action: gatewayAction === "send" ? "GATEWAY_CODE_REQUESTED" : "GATEWAY_ABILITY_CHECK",
+            entity_type: "wms_users",
+            entity_id: maskPhoneForLog(phone),
+            details: `Telegram Gateway ${gatewayAction} for ${maskPhoneForLog(phone)} (status ${call.status})`,
+          });
+          return json(call.data, call.status === 200 ? 200 : call.status, corsHeaders);
+        }
+
+        if (gatewayAction === "check") {
+          const requestId = String(body.request_id ?? "").trim();
+          const code = String(body.code ?? "").replace(/\D/g, "");
+          if (!requestId) return json({ ok: false, error: "REQUEST_ID_REQUIRED" }, 422, corsHeaders);
+          if (code.length < 4 || code.length > 8) {
+            return json({ ok: false, error: "CODE_INVALID: 4-8 digits" }, 422, corsHeaders);
+          }
+          const rl = gatewayRateAllowed(`${clientKey}:check:${requestId}`);
+          if (!rl.allowed) {
+            return json(
+              { ok: false, error: `RATE_LIMITED: retry in ${rl.retryAfter}s`, retry_after: rl.retryAfter },
+              429,
+              { ...corsHeaders, "Retry-After": String(rl.retryAfter) },
+            );
+          }
+          const call = await callTelegramGateway("checkVerificationStatus", { request_id: requestId, code });
+          await supabase.from("wms_audit_logs").insert({
+            tenant_id: tenantRow.id,
+            warehouse_id: whRow.id,
+            operator_name: "telegram-gateway",
+            action: "GATEWAY_CODE_CHECKED",
+            entity_type: "wms_users",
+            entity_id: requestId.slice(0, 64),
+            details: `Verification status ${String((call.data.result as Record<string, unknown> | undefined)?.verification_status ?? "unknown")}`,
+          });
+          return json(call.data, call.status === 200 ? 200 : call.status, corsHeaders);
+        }
+
+        if (gatewayAction === "revoke") {
+          const requestId = String(body.request_id ?? "").trim();
+          if (!requestId) return json({ ok: false, error: "REQUEST_ID_REQUIRED" }, 422, corsHeaders);
+          const call = await callTelegramGateway("revokeVerificationMessage", { request_id: requestId });
+          return json(call.data, call.status === 200 ? 200 : call.status, corsHeaders);
+        }
+
+        return json(
+          { ok: false, error: "GATEWAY_ACTION_INVALID: expected send | check | revoke | ability" },
+          422,
           corsHeaders,
         );
       }

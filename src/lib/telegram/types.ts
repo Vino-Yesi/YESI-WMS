@@ -21,6 +21,8 @@ export interface TelegramBotConfig {
   enforce: boolean;
   /** HTTPS-only override (sandbox/mock endpoints); default https://api.telegram.org */
   apiBaseUrl?: string;
+  /** @handle learned from getMe at seal time (shown on the login screen) */
+  botUsername?: string;
   configuredAt: string;
   configuredBy: string;
 }
@@ -61,4 +63,63 @@ export interface TelegramUpdate {
     chat: { id: number; first_name?: string; username?: string; type?: string };
     from?: { id: number; first_name?: string; username?: string };
   };
+}
+
+// ─── Telegram Gateway API (v3.2 — phone-number sign-in) ─────────────────────
+
+/** RequestStatus object returned by the Gateway API (subset we consume). */
+export interface GatewayRequestStatus {
+  request_id: string;
+  phone_number?: string;
+  request_cost?: number;
+  is_refunded?: boolean;
+  remaining_balance?: number;
+  delivery_status?: {
+    status: 'sent' | 'delivered' | 'read' | 'expired' | 'revoked';
+    updated_at: number;
+  };
+  verification_status?: {
+    status: 'code_valid' | 'code_invalid' | 'code_max_attempts_exceeded' | 'expired';
+    updated_at: number;
+    code_entered?: string;
+  };
+  payload?: string;
+}
+
+/** Sealed Gateway credential (preferences) — only a fingerprint is readable. */
+export interface SealedGatewayConfig {
+  envelope: import('@/lib/marketplace/vault').VaultEnvelope;
+  tokenFingerprint: import('@/lib/marketplace/types').SecretFingerprint;
+  /** HTTPS-only override, default https://gatewayapi.telegram.org */
+  apiBaseUrl?: string;
+  /** optional verified channel used as the visible sender */
+  senderUsername?: string;
+  configuredAt: string;
+  configuredBy: string;
+}
+
+/** Decrypted Gateway config — exists in memory for one call only. */
+export interface TelegramGatewayConfig {
+  token: string;
+  apiBaseUrl: string;
+  senderUsername?: string;
+}
+
+export type GatewayDeliveryStatus = 'sent' | 'delivered' | 'read' | 'expired' | 'revoked';
+
+export interface GatewaySendResult {
+  sent: boolean;
+  message: string;
+  /** true when Telegram generated the code (the only mode we can verify) */
+  generatedByTelegram?: boolean;
+  deliveryStatus?: GatewayDeliveryStatus;
+  /** reported by Gateway on a charged request — never estimated here */
+  requestCost?: number;
+  remainingBalance?: number;
+}
+
+export interface GatewayVerificationOutcome {
+  ok: boolean;
+  status: 'code_valid' | 'code_invalid' | 'code_max_attempts_exceeded' | 'expired' | 'error';
+  message: string;
 }
