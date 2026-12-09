@@ -4,12 +4,54 @@
  * "Get code" primary action, the password escape hatch and the brand asset.
  */
 import 'fake-indexeddb/auto';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider } from '@/lib/auth';
 import Login from '@/pages/Login';
+
+/**
+ * Structure is what this suite asserts, not animation. happy-dom rejects the
+ * cancelation of every WAAPI animation on unmount (`AbortError: The animation
+ * was canceled`); Vitest surfaces those as unhandled errors and a CI runner
+ * fails the run even when every assertion passes. Rendering the motion
+ * primitives as plain DOM elements keeps the markup, classes and handlers that
+ * the assertions below look for.
+ */
+vi.mock('framer-motion', async () => {
+  const React = await import('react');
+  const cache = new Map<string, unknown>();
+  const asTag = (tag: string) => {
+    if (!cache.has(tag)) {
+      const Component = React.forwardRef(function MotionShim(
+        props: Record<string, unknown>,
+        ref: unknown,
+      ) {
+        const {
+          children,
+          initial: _initial,
+          animate: _animate,
+          exit: _exit,
+          transition: _transition,
+          variants: _variants,
+          whileHover: _whileHover,
+          whileTap: _whileTap,
+          layout: _layout,
+          layoutId: _layoutId,
+          ...rest
+        } = props;
+        return React.createElement(tag, { ...rest, ref }, children as React.ReactNode);
+      });
+      cache.set(tag, Component);
+    }
+    return cache.get(tag);
+  };
+  return {
+    motion: new Proxy({}, { get: (_target, tag: string) => asTag(tag) }),
+    AnimatePresence: ({ children }: { children?: React.ReactNode }) => children ?? null,
+  };
+});
 
 const roots: Array<ReturnType<typeof createRoot>> = [];
 

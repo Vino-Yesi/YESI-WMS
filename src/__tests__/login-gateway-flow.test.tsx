@@ -17,6 +17,50 @@ import Login from '@/pages/Login';
 import { saveTelegramGatewayConfig } from '@/lib/telegram/gateway';
 import { clearSafeStorage } from '@/lib/safeStorage';
 
+/**
+ * The journey under test is authentication, not animation. happy-dom's Web
+ * Animations shim rejects the cancelation of every WAAPI animation when a root
+ * unmounts (`AbortError: The animation was canceled`), and Vitest turns those
+ * into *unhandled* errors that fail the suite on a CI runner even though all
+ * assertions pass. Rendering the motion primitives as their plain DOM
+ * equivalents removes the animation layer while keeping the real markup,
+ * classes and handlers, so the assertions below still exercise the shipped
+ * login page.
+ */
+vi.mock('framer-motion', async () => {
+  const React = await import('react');
+  const cache = new Map<string, unknown>();
+  const asTag = (tag: string) => {
+    if (!cache.has(tag)) {
+      const Component = React.forwardRef(function MotionShim(
+        props: Record<string, unknown>,
+        ref: unknown,
+      ) {
+        const {
+          children,
+          initial: _initial,
+          animate: _animate,
+          exit: _exit,
+          transition: _transition,
+          variants: _variants,
+          whileHover: _whileHover,
+          whileTap: _whileTap,
+          layout: _layout,
+          layoutId: _layoutId,
+          ...rest
+        } = props;
+        return React.createElement(tag, { ...rest, ref }, children as React.ReactNode);
+      });
+      cache.set(tag, Component);
+    }
+    return cache.get(tag);
+  };
+  return {
+    motion: new Proxy({}, { get: (_target, tag: string) => asTag(tag) }),
+    AnimatePresence: ({ children }: { children?: React.ReactNode }) => children ?? null,
+  };
+});
+
 const PHONE = '+971 52 446 8664';
 const E164 = '+971524468664';
 const CODE = '592536';
