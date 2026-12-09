@@ -247,7 +247,7 @@ the Supabase dashboard is still recommended if you want the historical value dea
 When provisioning a new Supabase environment or promoting schema changes:
 
 1. **Apply SQL Migrations in Order**:
-   Apply the eight migrations under `supabase/migrations/` sequentially (`20261114134627_001_core_master_location_domains.sql` through `20261114180000_008_stock_granularity_idempotency_bootstrap_outbox_telemetry.sql`) via the Supabase CLI or SQL Editor:
+   Apply the nine migrations under `supabase/migrations/` sequentially (`20261114134627_001_core_master_location_domains.sql` through `20261209120000_009_telegram_gateway_phone_auth.sql`) via the Supabase CLI or SQL Editor:
    ```bash
    npx supabase link --project-ref <your-project-ref>
    npx supabase db push
@@ -275,6 +275,8 @@ When provisioning a new Supabase environment or promoting schema changes:
    npx supabase secrets set WMS_ALLOWED_ORIGINS="https://your-production-domain.com"
    npx supabase secrets set WMS_METRICS_TOKEN="<strong-random-prometheus-bearer-token>"
    npx supabase secrets set WMS_WEBHOOK_SECRET="<strong-random-hmac-secret>"
+   # v3.1+: required for Telegram Gateway phone sign-in (never a VITE_* variable)
+   npx supabase secrets set TELEGRAM_GATEWAY_TOKEN="<token from core.telegram.org/gateway>"
    npx supabase functions deploy wms-api --no-verify-jwt
    ```
    All three are mandatory for gateway v3.0.0 to be fully functional, and each

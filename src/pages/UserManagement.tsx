@@ -452,6 +452,7 @@ export default function UserManagement() {
         p_tenant_code: WMS_TENANT_CODE,
         p_username: username,
         p_phone: raw,
+        p_warehouse_code: null,
         p_device_id: null,
       });
       const row = data as { ok?: boolean; phone_number?: string; error?: string } | null;
@@ -483,6 +484,7 @@ export default function UserManagement() {
         p_tenant_code: WMS_TENANT_CODE,
         p_username: username,
         p_phone: '',
+        p_warehouse_code: null,
         p_device_id: null,
       });
       const row = data as { ok?: boolean; error?: string } | null;

@@ -120,8 +120,17 @@ Required Edge secrets:
 supabase secrets set TELEGRAM_GATEWAY_TOKEN=AAEFAAAA…      # required
 supabase secrets set TELEGRAM_GATEWAY_SENDER=yesi_ae       # optional verified channel
 supabase secrets set TELEGRAM_GATEWAY_URL=https://gatewayapi.telegram.org  # optional
-supabase secrets set WMS_ALLOWED_ORIGINS=https://your-app.example          # required for browsers
+supabase secrets set WMS_ALLOWED_ORIGINS=https://yesi-wms.vercel.app       # required for browsers
+supabase functions deploy wms-api --no-verify-jwt          # the proxy itself must exist
 ```
+
+The pilot deployment (`soxaauqlzdjvalyllaxy`) already has migration `009`,
+`+971524468664` enrolled on `VinoVj`, and the Vercel front end live on
+https://yesi-wms.vercel.app. What is still missing there is exactly the three
+lines above that need account-holder credentials: the secret itself, the origin
+allowlist for that host, and the `wms-api` deployment. Until they land, the
+login page reports the Gateway channel as unavailable and falls back to
+password / e-mail OTP / Telegram bot OTP, which are already live.
 
 The token is billable and grants the whole verification balance, so it is never
 placed in a `VITE_*` variable: those are inlined into the browser bundle. In the

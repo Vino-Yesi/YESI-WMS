@@ -274,6 +274,34 @@ Both counts in the catalog's RLS verification query must be `0`. Then complete t
 first-run bootstrap from the app (or `wms_bootstrap_first_admin`), and rotate any
 account still flagged `must_change_password`.
 
+#### 3.5.1 This deployment's live wiring (verified 2026-12-09)
+
+| Piece | Value |
+| --- | --- |
+| Supabase project | `wmstel` / ref `soxaauqlzdjvalyllaxy` (ap-southeast-1, Postgres 17.12) |
+| Migrations applied | `001` … `009` (009 = `20261209194704_yesi_wms_009_telegram_gateway_phone_auth`) |
+| Pilot phone | `+971524468664` on operator `VinoVj`, tenant `YESI-FZCO` |
+| Vercel project | `yesi-wms` (`prj_aG26T7ojXw3n4Bvmm7p04VoDxVbe`, team `vino-vj-s-projects`) |
+| Production URL | https://yesi-wms.vercel.app (+ `yesi-wms-git-main-vino-vj-s-projects.vercel.app`) |
+| `VITE_*` on Vercel | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_WMS_TENANT_CODE=YESI-FZCO`, `VITE_WMS_DEFAULT_WAREHOUSE=DXB-FC1` |
+
+Still required before phone sign-in works end to end (both are dashboard/CLI
+steps that need the account holder's own credentials, so they cannot be applied
+from a repository change):
+
+1. `npx supabase secrets set TELEGRAM_GATEWAY_TOKEN="<token from core.telegram.org/gateway>"`
+   (optionally `TELEGRAM_GATEWAY_SENDER=<verified channel username>`).
+2. `npx supabase secrets set WMS_ALLOWED_ORIGINS="https://yesi-wms.vercel.app,https://yesi-wms-git-main-vino-vj-s-projects.vercel.app"`
+   — the gateway fails closed on browser origins, so until this is set every
+   `Origin`-bearing request is rejected, including the login page's
+   `action=telegram_gateway` call.
+3. `npx supabase functions deploy wms-api --no-verify-jwt` — **no edge function
+   exists on `soxaauqlzdjvalyllaxy` yet**, so `?action=telegram_gateway` and
+   `?action=health` currently 404 until this runs.
+
+Password, e-mail OTP, Telegram bot OTP, bootstrap and 2FA sign-in are unaffected
+by those three steps: they talk to Postgres RPCs directly and are already live.
+
 ### 3.6 Post-deploy verification runbook
 
 ```bash

@@ -14,8 +14,12 @@
 --      writes an audit row; the number stays readable only to admins under RLS).
 --   4. `wms_authenticate_phone_gateway` — emits the request row for a number
 --      that is allowed to log in, or refuses with a machine-readable reason.
---   5. `wms_complete_phone_gateway` — records the Gateway verdict and, on
+--   5. `wms_bind_phone_gateway_request` — binds Telegram's `request_id` to the
+--      row opened in step 4 (called by the Edge Function right after dispatch).
+--   6. `wms_complete_phone_gateway` — records the Gateway verdict and, on
 --      `code_valid`, issues the normal 8-hour hashed session token.
+--   7. `wms_provision_gateway_pilot` — one-shot enrolment helper for the pilot
+--      number; enrolment only, it never mints credentials.
 --
 -- The Edge Function (`action=telegram_gateway`) performs the Telegram calls with
 -- `TELEGRAM_GATEWAY_TOKEN` from Edge secrets; this migration is the authoritative
@@ -117,11 +121,16 @@ REVOKE ALL ON public.wms_telegram_gateway_requests FROM anon, authenticated;
 -- 3. Admin enrolment
 -- ---------------------------------------------------------------------------
 
+-- `wms_validate_session` (migration 006) requires an explicit warehouse scope,
+-- so the enrolment RPC accepts one and falls back to the target operator's
+-- default warehouse. The injected ORDER BY guarantees a single deterministic
+-- row when an operator is scoped to more than one site.
 CREATE OR REPLACE FUNCTION public.wms_enrol_user_phone(
   p_session_token TEXT,
   p_tenant_code TEXT,
   p_username TEXT,
   p_phone TEXT,
+  p_warehouse_code TEXT DEFAULT NULL,
   p_device_id TEXT DEFAULT NULL
 )
 RETURNS JSONB
@@ -130,29 +139,50 @@ SECURITY DEFINER
 SET search_path = public, extensions
 AS $$
 DECLARE
+  v_scope TEXT;
   v_session JSONB;
   v_actor RECORD;
   v_target RECORD;
   v_e164 TEXT;
 BEGIN
-  v_session := public.wms_validate_session(p_session_token, p_tenant_code, NULL);
+  -- Resolve the tenant + operator first so the session check can use a real scope.
+  SELECT t.id AS tenant_id INTO v_actor FROM public.wms_tenants t
+  WHERE t.code = TRIM(p_tenant_code) AND t.status = 'active' LIMIT 1;
+  IF v_actor.tenant_id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'TENANT_INVALID');
+  END IF;
+
+  SELECT * INTO v_target FROM public.wms_users
+  WHERE tenant_id = v_actor.tenant_id AND LOWER(username) = LOWER(TRIM(p_username));
+  IF v_target.id IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'USER_NOT_FOUND');
+  END IF;
+
+  SELECT w.code INTO v_scope FROM public.wms_warehouses w
+  WHERE w.id = v_target.default_warehouse_id LIMIT 1;
+  IF NULLIF(TRIM(p_warehouse_code), '') IS NOT NULL THEN
+    v_scope := TRIM(p_warehouse_code);
+  END IF;
+  IF v_scope IS NULL THEN
+    SELECT w.code INTO v_scope FROM public.wms_warehouses w
+    WHERE w.tenant_id = v_actor.tenant_id AND w.status = 'active'
+    ORDER BY w.is_default DESC, w.code LIMIT 1;
+  END IF;
+  IF v_scope IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'error', 'WAREHOUSE_REQUIRED: the tenant has no active warehouse');
+  END IF;
+
+  v_session := public.wms_validate_session(p_session_token, p_tenant_code, v_scope);
   IF NOT COALESCE((v_session->>'valid')::boolean, false) THEN
     RETURN jsonb_build_object('ok', false, 'error', COALESCE(v_session->>'error', 'SESSION_INVALID'));
   END IF;
 
-  SELECT u.id, u.username, u.role, u.tenant_id, u.display_name INTO v_actor
+  SELECT u.id, u.username, u.role, u.tenant_id, u.display_name, u.default_warehouse_id INTO v_actor
   FROM public.wms_users u
   WHERE u.id = (v_session->'user'->>'id')::uuid;
 
   IF v_actor.role NOT IN ('admin') THEN
     RETURN jsonb_build_object('ok', false, 'error', 'PERMISSION_DENIED: only an administrator can enrol a phone number');
-  END IF;
-
-  SELECT * INTO v_target FROM public.wms_users
-  WHERE tenant_id = v_actor.tenant_id AND LOWER(username) = LOWER(TRIM(p_username));
-
-  IF v_target.id IS NULL THEN
-    RETURN jsonb_build_object('ok', false, 'error', 'USER_NOT_FOUND');
   END IF;
 
   -- An empty number is an explicit de-enrolment, not an error.
@@ -461,17 +491,20 @@ GRANT EXECUTE ON FUNCTION public.wms_normalise_e164(TEXT) TO anon, authenticated
 GRANT EXECUTE ON FUNCTION public.wms_authenticate_phone_gateway(TEXT, TEXT, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.wms_bind_phone_gateway_request(TEXT, TEXT, TEXT, TEXT, NUMERIC) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.wms_complete_phone_gateway(TEXT, TEXT, TEXT, TEXT, TEXT) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.wms_enrol_user_phone(TEXT, TEXT, TEXT, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.wms_enrol_user_phone(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) TO authenticated;
 
+-- ---------------------------------------------------------------------------
+-- 6. Enrol the pilot Telegram account
+--
 -- ---------------------------------------------------------------------------
 -- 6. Enrol the pilot Telegram account
 --
 -- The requested sign-in number (+971 52 446 8664) is attached to the tenant's
 -- administrator account. This is deliberately *enrolment only*: no password is
--- created or changed, no session is issued, and the account still authenticates
--- through the same RPCs as before. If no operator exists yet (fresh project
--- where `wms_bootstrap_first_admin` has not run), nothing is enrolled and the
--- provisioning helper below reports why.
+-- created or changed and no session is issued, so every existing sign-in path
+-- (password, e-mail OTP, Telegram bot OTP, bootstrap, rotation, 2FA hold) keeps
+-- working. If no operator exists yet, nothing is enrolled and the helper
+-- reports NO_OPERATOR instead of inventing an account.
 -- ---------------------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION public.wms_provision_gateway_pilot(
