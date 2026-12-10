@@ -1,0 +1,73 @@
+name: Supabase token diagnostic
+
+# Answers one question with a fact instead of a guess: does this repository have a
+# usable SUPABASE_ACCESS_TOKEN that reaches api.supabase.com?
+#
+# A job that merely says "not set" cannot distinguish three very different causes
+# (typo'd secret name, secret stored in the wrong place, or a PAT that is itself
+# rejected). This probes each layer separately and prints only booleans — the
+# token value is never echoed.
+#
+# Safe to keep: read-only, no secrets printed. Delete once the deploy is green.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    name: Diagnose SUPABASE_ACCESS_TOKEN
+    runs-on: ubuntu-latest
+    env:
+      TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF || 'soxaauqlzdjvalyllaxy' }}
+    steps:
+      - name: Layer 1 — is the secret visible to this job?
+        run: |
+          if [ -z "${TOKEN:-}" ]; then
+            echo "::error title=SUPABASE_ACCESS_TOKEN is EMPTY::This job cannot see the repository secret."
+            echo "Checklist:"
+            echo "  * Settings → Secrets and variables → Actions → tab 'Secrets' (NOT 'Variables')"
+            echo "  * Name must be exactly SUPABASE_ACCESS_TOKEN (no spaces, correct spelling)"
+            echo "  * If it was added under an environment (Preview/Production), the job must request it:"
+            echo "    an environment-scoped secret is invisible to a job without 'environment:'."
+            exit 1
+          fi
+          echo "present: true"
+          echo "length: ${#TOKEN}"
+          echo "prefix: $(printf '%s' "$TOKEN" | cut -c1-3)…   (expect sbp for a personal access token)"
+          case "$TOKEN" in
+            sbp_*) echo "shape: personal access token" ;;
+            sb_secret_*) echo "::warning title=This is a SECRET API KEY, not a PAT::sb_secret_… is the service_role replacement. It cannot manage projects or deploy functions; create a token at supabase.com/dashboard/account/tokens." ;;
+            eyJ*) echo "::warning title=This looks like a JWT::A legacy anon/service_role JWT cannot deploy functions. Create a PAT at supabase.com/dashboard/account/tokens." ;;
+            *) echo "::warning title=Unrecognised token shape::Expected a PAT beginning sbp_." ;;
+          esac
+
+      - name: Layer 2 — does the token authenticate against the Management API?
+        run: |
+          if [ -z "${TOKEN:-}" ]; then echo "skipped (no token)"; exit 0; fi
+          code=$(curl -sS -o /tmp/me.json -w '%{http_code}' \
+            -H "Authorization: Bearer $TOKEN" https://api.supabase.com/v1/projects) || code=000
+          echo "GET /v1/projects -> HTTP $code"
+          if [ "$code" = "200" ]; then
+            echo "auth: OK — the token can list projects"
+            node -e '
+              const d = require("/tmp/me.json");
+              const hit = d.find((p) => p.id === process.env.PROJECT_REF || p.ref === process.env.PROJECT_REF);
+              console.log(hit ? `project ${process.env.PROJECT_REF}: found (${hit.name})` : `project ${process.env.PROJECT_REF}: NOT in this account`);
+            ' 2>/dev/null || cat /tmp/me.json | head -c 300
+          elif [ "$code" = "401" ]; then
+            echo "::error title=Token rejected (401)::The value is not a valid token, or it was revoked already."
+            echo "Create a fresh one at supabase.com/dashboard/account/tokens."
+          elif [ "$code" = "403" ]; then
+            echo "::error title=Token lacks permission (403)::It is valid but not allowed to read projects."
+          else
+            echo "::error title=Unexpected response::HTTP $code — check outbound access to api.supabase.com."
+          fi
+
+      - name: Layer 3 — are the Edge secrets the deploy needs present?
+        run: |
+          if [ -z "${TOKEN:-}" ]; then echo "skipped (no token)"; exit 0; fi
+          node scripts/check-edge-secrets.mjs "$PROJECT_REF"

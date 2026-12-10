@@ -62,7 +62,18 @@ jobs:
       - name: Report — deploy credential not configured
         if: env.SUPABASE_ACCESS_TOKEN == ''
         run: |
-          echo "::warning title=wms-api was NOT deployed::SUPABASE_ACCESS_TOKEN is not set."
-          echo "Add it at Settings → Secrets and variables → Actions → New repository secret."
-          echo "Token source: supabase.com/dashboard/account/tokens (prefix sbp_)."
+          echo "::warning title=wms-api was NOT deployed::SUPABASE_ACCESS_TOKEN is empty in this job."
+          echo ""
+          echo "Three causes look identical from here; 'Run workflow' on"
+          echo "'Supabase token diagnostic' tells them apart:"
+          echo "  1. the secret does not exist            → add it under"
+          echo "     Settings → Secrets and variables → Actions → tab 'Secrets'"
+          echo "  2. it exists under an environment only  → an environment-scoped secret is"
+          echo "     invisible to a job that does not declare 'environment:'; either move it"
+          echo "     to repository scope or run the diagnostic, which shows the difference"
+          echo "  3. the name differs by a character      → must be exactly SUPABASE_ACCESS_TOKEN"
+          echo ""
+          echo "The value must be a personal access token (prefix sbp_) from"
+          echo "supabase.com/dashboard/account/tokens — NOT sb_publishable_ / sb_secret_ / an anon JWT;"
+          echo "those cannot deploy functions."
           echo "Until then, ?action=telegram_gateway returns 404 and phone sign-in stays dark."
