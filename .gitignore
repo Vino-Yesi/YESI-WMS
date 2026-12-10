@@ -11,6 +11,9 @@ playwright-report/
 test-results/
 blob-report/
 
+# Supabase CLI scratch state (linked project ref, version probe cache)
+supabase/.temp/
+
 # Environment secrets (keep .env.example committed)
 .env
 .env.local
