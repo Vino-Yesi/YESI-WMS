@@ -285,19 +285,19 @@ account still flagged `must_change_password`.
 | Production URL | https://yesi-wms.vercel.app (+ `yesi-wms-git-main-vino-vj-s-projects.vercel.app`) |
 | `VITE_*` on Vercel | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_WMS_TENANT_CODE=YESI-FZCO`, `VITE_WMS_DEFAULT_WAREHOUSE=DXB-FC1` |
 
-Still required before phone sign-in works end to end (both are dashboard/CLI
-steps that need the account holder's own credentials, so they cannot be applied
-from a repository change):
+`TELEGRAM_GATEWAY_TOKEN` and `WMS_ALLOWED_ORIGINS` are now set on the project, so
+the server half of phone sign-in is complete. One step remains, and it cannot be
+run from the coding sandbox because every route to `api.supabase.com` is
+firewalled there — it runs on the GitHub runner via
+`.github/workflows/deploy-edge-functions.yml`, or locally:
 
-1. `npx supabase secrets set TELEGRAM_GATEWAY_TOKEN="<token from core.telegram.org/gateway>"`
-   (optionally `TELEGRAM_GATEWAY_SENDER=<verified channel username>`).
-2. `npx supabase secrets set WMS_ALLOWED_ORIGINS="https://yesi-wms.vercel.app,https://yesi-wms-git-main-vino-vj-s-projects.vercel.app"`
-   — the gateway fails closed on browser origins, so until this is set every
-   `Origin`-bearing request is rejected, including the login page's
-   `action=telegram_gateway` call.
-3. `npx supabase functions deploy wms-api --no-verify-jwt` — **no edge function
-   exists on `soxaauqlzdjvalyllaxy` yet**, so `?action=telegram_gateway` and
-   `?action=health` currently 404 until this runs.
+**No edge function exists on `soxaauqlzdjvalyllaxy` yet**, so `?action=health`
+and `?action=telegram_gateway` return 404 and the login page reports the Gateway
+channel as unavailable (it falls back to password / e-mail OTP / bot OTP, which
+are live). The deploy needs egress to `api.supabase.com`, which the coding
+sandbox does not have; it therefore runs on the GitHub runner. See
+`docs/TELEGRAM-GATEWAY-AUTH.md` §4 for both paths and the four verification
+calls to make afterwards.
 
 Password, e-mail OTP, Telegram bot OTP, bootstrap and 2FA sign-in are unaffected
 by those three steps: they talk to Postgres RPCs directly and are already live.
