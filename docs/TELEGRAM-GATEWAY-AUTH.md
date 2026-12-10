@@ -141,6 +141,21 @@ from the Actions tab. It needs one repository secret:
 | --- | --- | --- |
 | `SUPABASE_ACCESS_TOKEN` | supabase.com/dashboard/account/tokens → *Generate new token* (`sbp_…`) | Settings → Secrets and variables → Actions → **New repository secret** |
 
+If the deploy job reports `SUPABASE_ACCESS_TOKEN is empty`, run the
+**Supabase token diagnostic** workflow (`workflow_dispatch`) — it separates the
+three causes that look identical from inside the job:
+
+1. the secret does not exist;
+2. it exists but **environment-scoped** (under `Preview`/`Production`), where a job
+   that does not declare `environment:` cannot see it — move it to repository
+   scope;
+3. the name differs by a character (must be exactly `SUPABASE_ACCESS_TOKEN`).
+
+It also rejects the wrong credential type: `sb_publishable_…`, `sb_secret_…` and
+legacy anon/service_role JWTs are all **not** management credentials and cannot
+deploy a function. Whatever is stored, it prints only a boolean, the length and
+the first three characters — never the value.
+
 Optional repository *variable* `SUPABASE_PROJECT_REF` overrides the default
 project (`soxaauqlzdjvalyllaxy`). Before deploying, the job runs
 `scripts/check-edge-secrets.mjs`, which fails the build if `TELEGRAM_GATEWAY_TOKEN`
