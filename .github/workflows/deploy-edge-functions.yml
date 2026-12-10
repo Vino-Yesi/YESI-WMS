@@ -1,0 +1,68 @@
+name: Deploy Supabase Edge Functions
+
+# Deploys `supabase/functions/**` to the linked project.
+#
+# Why this exists: `wms-api` is the Telegram Gateway proxy, and the phone sign-in
+# path is dead until it is deployed. Deploying by hand needs a Supabase personal
+# access token on a machine that can reach api.supabase.com, which the coding
+# sandbox cannot (that host is firewalled). A GitHub runner has the reach, so the
+# deploy lives here and fires whenever the functions change on main.
+#
+# Required repository secret: SUPABASE_ACCESS_TOKEN (starts `sbp_`, created at
+# supabase.com/dashboard/account/tokens). Optional repository variable:
+# SUPABASE_PROJECT_REF — defaults to the pilot project below.
+#
+# Until SUPABASE_ACCESS_TOKEN exists, the job succeeds with a warning instead of
+# failing every push to main: a missing deploy credential is an operator task,
+# not a broken commit. It reports plainly that the function was not deployed.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'supabase/functions/**'
+      - 'supabase/config.toml'
+      - 'scripts/check-edge-secrets.mjs'
+      - '.github/workflows/deploy-edge-functions.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-edge-functions
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy wms-api
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF || 'soxaauqlzdjvalyllaxy' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Verify Edge secrets are present
+        if: env.SUPABASE_ACCESS_TOKEN != ''
+        run: node scripts/check-edge-secrets.mjs "$PROJECT_REF"
+
+      - name: Deploy functions
+        if: env.SUPABASE_ACCESS_TOKEN != ''
+        run: |
+          npx --yes supabase@2 functions deploy \
+            --project-ref "$PROJECT_REF" \
+            --no-verify-jwt \
+            --use-api
+
+      - name: Report — deploy credential not configured
+        if: env.SUPABASE_ACCESS_TOKEN == ''
+        run: |
+          echo "::warning title=wms-api was NOT deployed::SUPABASE_ACCESS_TOKEN is not set."
+          echo "Add it at Settings → Secrets and variables → Actions → New repository secret."
+          echo "Token source: supabase.com/dashboard/account/tokens (prefix sbp_)."
+          echo "Until then, ?action=telegram_gateway returns 404 and phone sign-in stays dark."

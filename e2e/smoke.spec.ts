@@ -9,9 +9,14 @@ import { test, expect, type Page } from '@playwright/test';
  * There are deliberately no hard-coded credentials here. The app ships without
  * seeded logins, so the smoke test drives the same first-run flow an operator
  * meets on a fresh warehouse tablet: the login screen reports that no
- * administrator exists, offers **Bootstrap first admin**, and closes that door
- * permanently once one account exists. The password below is generated per run
- * in a throwaway browser profile and is never a real credential.
+ * administrator exists, offers **Create administrator**, and closes that
+ * door permanently once one account exists. The password below is generated per
+ * run in a throwaway browser profile and is never a real credential.
+ *
+ * v3.2 note — the sign-in surface is wordmark-first: the <h1> is always the
+ * "YESI-WMS" brand lockup and the mode is announced by the card's <h2>
+ * ("Log in", "First-run setup", "New password", "Enter code", "Two-factor").
+ * Assertions therefore key off the card heading (`cardHeading`), never the <h1>.
  */
 
 const ADMIN_USERNAME = 'e2e.floor.admin';
@@ -38,8 +43,9 @@ const CORE_ROUTES = [
   '/guardian',
 ];
 
+/** The card heading names the active sign-in mode; the <h1> is the brand. */
 async function headingOf(page: Page): Promise<string> {
-  return (await page.locator('h1').first().innerText()).trim();
+  return (await page.locator('h2').first().innerText()).trim();
 }
 
 /** Boots a fresh warehouse: creates the first administrator, or signs in if one exists. */
@@ -47,11 +53,11 @@ async function authenticate(page: Page, password: string): Promise<'bootstrap' |
   await page.goto('/');
   // ProtectedRoute bounces an unauthenticated visitor to /login.
   await expect(page).toHaveURL(/\/login/, { timeout: 30_000 });
-  await expect(page.locator('h1').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('h2').first()).toBeVisible({ timeout: 30_000 });
 
   const heading = await headingOf(page);
 
-  if (/First-Run Setup/i.test(heading)) {
+  if (/First-run setup/i.test(heading)) {
     await expect(page.getByText(/Create the first administrator for/i)).toBeVisible();
 
     await page.getByPlaceholder('floor.admin').fill(ADMIN_USERNAME);
@@ -72,12 +78,23 @@ async function authenticate(page: Page, password: string): Promise<'bootstrap' |
     await expect(scope.first()).toBeVisible();
     expect((await scope.first().inputValue()).length).toBeGreaterThan(0);
 
-    await page.getByRole('button', { name: /Create first administrator/i }).click();
+    await page.getByRole('button', { name: /Create administrator/i }).click();
     await expect(page).toHaveURL(/\/($|\?)/, { timeout: 30_000 });
     return 'bootstrap';
   }
 
-  expect(heading, 'login screen heading').toMatch(/Yesi-WMS Lite|Credential Rotation/i);
+  expect(heading, 'login screen heading').toMatch(/Log in|New password/i);
+
+  // v3.2 is identifier-first, and a username has no code channel to deliver to,
+  // so a password sign-in starts by taking the identifier escape hatch. The
+  // button also matches "Sign in with username & password" from the identifier
+  // step, where it is the only visible control with that label.
+  const toPassword = page.getByRole('button', { name: /username & password/i });
+  if (await toPassword.count()) {
+    await toPassword.first().click();
+    await expect(page.locator('input[autocomplete="current-password"]')).toBeVisible({ timeout: 10_000 });
+  }
+
   await page.locator('input[autocomplete="username"]').first().fill(ADMIN_USERNAME);
   await page.locator('input[autocomplete="current-password"]').first().fill(password);
   await page.getByRole('button', { name: /^Sign in$/i }).click();

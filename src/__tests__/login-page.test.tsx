@@ -56,6 +56,9 @@ vi.mock('framer-motion', async () => {
 const roots: Array<ReturnType<typeof createRoot>> = [];
 
 async function renderLogin(): Promise<HTMLElement> {
+  // A fresh profile has no operator rows at all: that is the bootstrap path.
+  const { db } = await import('@/lib/db');
+  const hasUsers = (await db.users.count()) > 0;
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -68,7 +71,7 @@ async function renderLogin(): Promise<HTMLElement> {
     ),
   );
   // let the auth provider's async bootstrap probe settle
-  await new Promise((r) => setTimeout(r, 60));
+  await new Promise((r) => setTimeout(r, hasUsers ? 60 : 250));
   return container;
 }
 
@@ -131,6 +134,85 @@ describe('login page', () => {
     el.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
     await new Promise((r) => setTimeout(r, 40));
     expect(el.textContent).toMatch(/not a valid international number|Enter your/i);
+  });
+
+  /**
+   * The Playwright smoke spec (`e2e/smoke.spec.ts`) cannot run in this sandbox
+   * (no browser download), so the exact hooks it drives are pinned here instead.
+   * If any of these change, that spec breaks on CI — assert them in the suite
+   * that does run.
+   */
+  it('keeps the DOM contract the Playwright smoke spec drives', async () => {
+    // ── bootstrap mode: the smoke spec only enters bootstrap from this heading ──
+    const { db } = await import('@/lib/db');
+    await db.users.clear();
+    await db.preferences.clear();
+
+    const bootstrapView = await renderLogin();
+    const h1 = bootstrapView.querySelector('h1');
+    const h2 = bootstrapView.querySelector('h2');
+    expect(h1?.textContent, 'the <h1> is the brand lockup, not the mode').toBe('YESI-WMS');
+    expect(h2?.textContent, 'the card <h2> names the mode').toMatch(/First-run setup/i);
+    expect(bootstrapView.textContent).toContain(`Create the first administrator for`);
+
+    // Placeholders the spec fills by value.
+    for (const placeholder of ['floor.admin', 'Floor Administrator', 'ops@yesi.ae']) {
+      expect(
+        bootstrapView.querySelector(`input[placeholder="${placeholder}"]`),
+        `bootstrap field ${placeholder}`,
+      ).not.toBeNull();
+    }
+    // Two new-password inputs, in order: the password and its confirmation.
+    expect(bootstrapView.querySelectorAll('input[autocomplete="new-password"]')).toHaveLength(2);
+
+    // The warehouse selector must expose a pre-filled value: the spec asserts
+    // `inputValue().length > 0` before enabling the button.
+    const scope = bootstrapView.querySelector('select') as HTMLSelectElement | null;
+    expect(scope).not.toBeNull();
+    const selected = scope!.selectedOptions[0]?.getAttribute('value') ?? scope!.value;
+    expect(selected.length, 'warehouse scope is pre-filled').toBeGreaterThan(0);
+
+    // The shipped label is "Create administrator" (the banner above it says
+    // "Create the first administrator for …"); the smoke spec matches the button.
+    expect(
+      Array.from(bootstrapView.querySelectorAll('button')).some((b) =>
+        /Create administrator/i.test(b.textContent ?? ''),
+      ),
+    ).toBe(true);
+
+    // ── sign-in mode: identifier-first, with the password escape hatch ─────────
+    for (const root of roots.splice(0)) root.unmount();
+    document.body.innerHTML = '';
+    await db.users.add({
+      username: 'floor.op',
+      password: 'x',
+      role: 'operator',
+      displayName: 'Floor Operator',
+      createdAt: new Date().toISOString(),
+      email: 'ops@yesi.ae',
+    });
+
+    const signInView = await renderLogin();
+    expect(signInView.querySelector('h2')?.textContent).toMatch(/Log in/i);
+    expect(signInView.querySelector('input[autocomplete="username"]')).not.toBeNull();
+
+    const escape = Array.from(signInView.querySelectorAll('button')).find((b) =>
+      /username & password/i.test(b.textContent ?? ''),
+    );
+    expect(escape, 'identifier step must offer the password escape hatch').toBeTruthy();
+    escape!.click();
+    await new Promise((r) => setTimeout(r, 30));
+
+    expect(
+      signInView.querySelector('input[autocomplete="current-password"]'),
+      'password step must expose the field the spec fills',
+    ).not.toBeNull();
+    expect(
+      Array.from(signInView.querySelectorAll('button')).some((b) =>
+        /^Sign in$/i.test((b.textContent ?? '').trim()),
+      ),
+      'password step must have an exact "Sign in" button',
+    ).toBe(true);
   });
 
   it('ships the 3D brand mark as a local asset', async () => {

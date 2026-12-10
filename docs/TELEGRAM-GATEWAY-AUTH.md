@@ -126,7 +126,65 @@ supabase functions deploy wms-api --no-verify-jwt          # the proxy itself mu
 
 The pilot deployment (`soxaauqlzdjvalyllaxy`) already has migration `009`,
 `+971524468664` enrolled on `VinoVj`, and the Vercel front end live on
-https://yesi-wms.vercel.app. What is still missing there is exactly the three
+https://yesi-wms.vercel.app. The Gateway token **is** set. The one remaining
+gap is that `wms-api` itself has never been deployed — and because every route
+out of the coding sandbox to `api.supabase.com` is firewalled, the deploy is
+wired to the GitHub runner instead (`.github/workflows/deploy-edge-functions.yml`).
+
+#### Deploying `wms-api` — two supported paths
+
+**A. GitHub Actions (recommended, no laptop needed).** The workflow deploys on
+any push to `main` that touches `supabase/functions/**`, and can be run manually
+from the Actions tab. It needs one repository secret:
+
+| Name | Where to get it | Scope |
+| --- | --- | --- |
+| `SUPABASE_ACCESS_TOKEN` | supabase.com/dashboard/account/tokens → *Generate new token* (`sbp_…`) | Settings → Secrets and variables → Actions → **New repository secret** |
+
+Optional repository *variable* `SUPABASE_PROJECT_REF` overrides the default
+project (`soxaauqlzdjvalyllaxy`). Before deploying, the job runs
+`scripts/check-edge-secrets.mjs`, which fails the build if `TELEGRAM_GATEWAY_TOKEN`
+is missing — `wms-api` fails closed, and a red build is easier to read than a 503
+at the login screen. Without the secret the job warns and skips rather than
+failing every push.
+
+**B. Locally, with your own login.**
+
+```bash
+npx supabase login                                   # browser + Telegram confirm
+npx supabase link --project-ref soxaauqlzdjvalyllaxy
+node scripts/check-edge-secrets.mjs soxaauqlzdjvalyllaxy
+npx supabase functions deploy wms-api --no-verify-jwt --use-api
+```
+
+`--no-verify-jwt` is mandatory: the gateway verifies its own
+`wms_sess_<64hex>` session tokens, and the login endpoints are unauthenticated by
+definition — a Supabase JWT layer would reject the very request that starts a
+login. `--use-api` bundles server-side and avoids needing Docker.
+
+**Verify the deploy (in this order):**
+
+```bash
+REF=soxaauqlzdjvalyllaxy
+KEY=<anon or publishable key>
+BASE="https://$REF.supabase.co/functions/v1/wms-api"
+
+# 1. function exists and the origin policy is loaded
+curl -s "$BASE?action=health&warehouse=DXB-FC1" -H "apikey: $KEY"
+#    expect version 3.1.0, security.allowed_origin_count >= 3
+
+# 2. proxy reaches Telegram with the stored token (free: own number)
+curl -s -X POST "$BASE?action=telegram_gateway" -H "apikey: $KEY" \
+  -H 'Content-Type: application/json' -d '{"gateway_action":"ability","phone_number":"+971524468664"}'
+#    expect {"ok":true,...} — ACCESS_TOKEN_INVALID here means the secret is wrong
+
+# 3. a real code, then 4. the verdict
+#    gateway_action=send {phone_number} → request_id
+#    gateway_action=check {request_id, code} → verification_status.status == "code_valid"
+```
+
+Sending to the number the Gateway account was opened with is **free**, so the
+whole chain can be proven before any balance is funded. What is still missing there is exactly the three
 lines above that need account-holder credentials: the secret itself, the origin
 allowlist for that host, and the `wms-api` deployment. Until they land, the
 login page reports the Gateway channel as unavailable and falls back to
