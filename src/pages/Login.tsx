@@ -499,7 +499,7 @@ export default function Login() {
             transition={{ duration: 0.45 }}
             className="rounded-[14px] border border-[#34d399]/35 px-4 py-5 sm:px-5"
             style={{
-              background: 'linear-gradient(168deg, #0e1e19 0%, #08120f 100%)',
+              background: 'linear-gradient(168deg, rgba(14,30,25,0.97) 0%, rgba(8,18,15,0.98) 100%)',
               boxShadow: '0 24px 48px rgba(3,10,7,0.55), inset 0 1px 0 rgba(255,255,255,0.06)',
             }}
           >
