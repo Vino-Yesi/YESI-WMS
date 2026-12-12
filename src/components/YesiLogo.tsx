@@ -106,7 +106,7 @@ export function YesiLogo({ size = 108, glow = true }: { size?: number; glow?: bo
   );
 }
 
-/** Gradient wordmark — "yesi-WMS" in the reference's lime→teal→steel ramp. */
+/** Gradient wordmark — "YESI-WMS" in the reference's lime→teal→steel ramp. */
 export function YesiWordmark({ className = '' }: { className?: string }) {
   return (
     <span
@@ -119,7 +119,7 @@ export function YesiWordmark({ className = '' }: { className?: string }) {
         filter: 'drop-shadow(0 0 18px rgba(74,222,128,0.35))',
       }}
     >
-      yesi-WMS
+      YESI-WMS
     </span>
   );
 }

@@ -380,6 +380,9 @@ function IdentifierIcon({ value }: { value: string }) {
 
 type LoginMode = 'identifier' | 'code' | 'password' | 'twofactor' | 'bootstrap' | 'rotate';
 
+const DEFAULT_ADMIN_USERNAME = 'vinoth';
+const DEFAULT_ADMIN_EMAIL = 'vinoth@yesi.ae';
+
 const HEADINGS: Record<LoginMode, string> = {
   identifier: 'Log in',
   code: 'Enter code',
@@ -408,7 +411,7 @@ export default function Login() {
   const navigate = useNavigate();
 
   const [mode, setMode] = useState<LoginMode>('identifier');
-  const [identifier, setIdentifier] = useState('');
+  const [identifier, setIdentifier] = useState(DEFAULT_ADMIN_EMAIL);
   const [code, setCode] = useState('');
   const [devCode, setDevCode] = useState('');
   const [resendIn, setResendIn] = useState(0);
@@ -419,14 +422,16 @@ export default function Login() {
   const [codeHint, setCodeHint] = useState('');
 
   // password / bootstrap / rotate state
-  const [username, setUsername] = useState('');
+  const [username, setUsername] = useState(DEFAULT_ADMIN_USERNAME);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [warehouseCode, setWarehouseCode] = useState(WMS_DEFAULT_WAREHOUSE);
   const [bootstrapStatus, setBootstrapStatus] = useState<BootstrapStatus | null>(null);
+  const [bootstrapLoadError, setBootstrapLoadError] = useState('');
+  const [bootstrapRetry, setBootstrapRetry] = useState(0);
   const [warehouses, setWarehouses] = useState<Array<{ code: string; name: string }>>([]);
   const [displayName, setDisplayName] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(DEFAULT_ADMIN_EMAIL);
   const [confirmPassword, setConfirmPassword] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [rotateUser, setRotateUser] = useState('');
@@ -465,21 +470,32 @@ export default function Login() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const status = await getBootstrapStatus();
-      if (cancelled) return;
-      setBootstrapStatus(status);
-      setMode((m) => (m === 'identifier' && status.bootstrap_required ? 'bootstrap' : m));
+      setBootstrapStatus(null);
+      setBootstrapLoadError('');
+      try {
+        const status = await getBootstrapStatus();
+        if (cancelled) return;
+        setBootstrapStatus(status);
+        setMode((m) => (m === 'identifier' && status.bootstrap_required ? 'bootstrap' : m));
+      } catch {
+        if (!cancelled) setBootstrapLoadError('Could not verify account setup. Check your connection and retry.');
+        return;
+      }
 
-      const cloud = await listCloudWarehouses();
-      if (cancelled) return;
-      if (cloud.length > 0) {
-        setWarehouses(cloud.filter((w) => w.status === 'active').map((w) => ({ code: w.code, name: w.name })));
+      try {
+        const cloud = await listCloudWarehouses();
+        if (cancelled) return;
+        if (cloud.length > 0) {
+          setWarehouses(cloud.filter((w) => w.status === 'active').map((w) => ({ code: w.code, name: w.name })));
+        }
+      } catch {
+        if (!cancelled) setWarehouses([]);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [getBootstrapStatus]);
+  }, [getBootstrapStatus, bootstrapRetry]);
 
   const fail = useCallback((message: string) => {
     setError(message);
@@ -757,7 +773,7 @@ export default function Login() {
     : `One-time code from ${botUsername ? `@${botUsername}` : '@Yesi_WMSBot'} on Telegram or by e-mail. No password needed.`;
 
   return (
-    <div className="relative min-h-[100dvh] w-full overflow-hidden bg-[#08130f]">
+    <div className="relative min-h-[100dvh] w-full overflow-x-hidden overflow-y-auto bg-[#08130f]">
       <Backdrop />
 
       <div className="relative z-10 flex min-h-[100dvh] flex-col items-center justify-center px-4 pb-16 pt-10">
@@ -787,45 +803,67 @@ export default function Login() {
 
             {/* ── identifier ─────────────────────────────────────────────── */}
             {mode === 'identifier' && (
-              <form onSubmit={handleGetCode} className="space-y-4">
-                <div className="relative">
-                  <input
-                    type="text"
-                    autoComplete="username"
-                    autoFocus
-                    value={identifier}
-                    onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="Email, Telegram or phone number"
-                    aria-label="Email, Telegram or phone number"
-                    className={`${FIELD_CLASS} pr-11`}
-                  />
-                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2">
-                    <IdentifierIcon value={identifier} />
+              bootstrapStatus ? (
+                <form onSubmit={handleGetCode} className="space-y-4">
+                  <div className="relative">
+                    <input
+                      type="text"
+                      autoComplete="username"
+                      autoFocus
+                      value={identifier}
+                      onChange={(e) => setIdentifier(e.target.value)}
+                      placeholder="Email, Telegram or phone number"
+                      aria-label="Email, Telegram or phone number"
+                      className={`${FIELD_CLASS} pr-11`}
+                    />
+                    <div className="absolute right-3.5 top-1/2 -translate-y-1/2">
+                      <IdentifierIcon value={identifier} />
+                    </div>
                   </div>
+
+                  <Feedback notice={notice} error={error} />
+
+                  <PrimaryButton loading={loading}>{loading ? 'Sending code…' : 'Get code'}</PrimaryButton>
+
+                  <p className="text-[12px] leading-relaxed text-center text-white/40 px-1">
+                    {deliveryCaption}
+                  </p>
+
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetFeedback();
+                        setMode('password');
+                      }}
+                      className="mx-auto flex items-center justify-center gap-2 text-[12.5px] text-white/70 hover:text-white transition-colors py-1"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      Sign in with username &amp; password
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="space-y-3 text-center" role={bootstrapLoadError ? 'alert' : 'status'}>
+                  {bootstrapLoadError ? (
+                    <>
+                      <p className="text-sm text-rose-200">{bootstrapLoadError}</p>
+                      <button
+                        type="button"
+                        onClick={() => setBootstrapRetry((attempt) => attempt + 1)}
+                        className="text-xs font-medium text-emerald-300 hover:text-emerald-200"
+                      >
+                        Retry setup check
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <span className="mx-auto block h-5 w-5 rounded-full border-2 border-emerald-200/30 border-t-emerald-300 animate-spin" />
+                      <p className="text-xs text-white/55">Checking secure sign-in setup…</p>
+                    </>
+                  )}
                 </div>
-
-                <Feedback notice={notice} error={error} />
-
-                <PrimaryButton loading={loading}>{loading ? 'Sending code…' : 'Get code'}</PrimaryButton>
-
-                <p className="text-[12px] leading-relaxed text-center text-white/40 px-1">
-                  {deliveryCaption}
-                </p>
-
-                <div className="pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      resetFeedback();
-                      setMode('password');
-                    }}
-                    className="mx-auto flex items-center justify-center gap-2 text-[12.5px] text-white/70 hover:text-white transition-colors py-1"
-                  >
-                    <KeyRound className="w-3.5 h-3.5" />
-                    Sign in with username &amp; password
-                  </button>
-                </div>
-              </form>
+              )
             )}
 
             {/* ── code entry ─────────────────────────────────────────────── */}
@@ -910,14 +948,14 @@ export default function Login() {
             {mode === 'password' && (
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div>
-                  <FieldLabel>Username</FieldLabel>
+                  <FieldLabel>Username or email</FieldLabel>
                   <input
                     type="text"
                     autoComplete="username"
                     autoFocus
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="username"
+                    placeholder="Username or email"
                     className={`${FIELD_CLASS} font-mono`}
                   />
                 </div>

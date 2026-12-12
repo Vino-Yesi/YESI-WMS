@@ -1282,6 +1282,7 @@ export interface BootstrapInput {
   username: string;
   password: string;
   displayName?: string;
+  email?: string;
   role?: User['role'];
   tenantCode?: string;
   warehouseCode?: string;
@@ -1340,6 +1341,7 @@ export async function bootstrapInitialAdmin(input: BootstrapInput): Promise<Boot
       password: await hashPasswordLocal(input.password),
       role,
       displayName: (input.displayName ?? '').trim() || username,
+      email: input.email?.trim().toLowerCase() || null,
       createdAt: now,
       skillLevel: role === 'admin' ? 5 : 3,
       tenantCode: input.tenantCode ?? DEFAULT_TENANT_CODE,

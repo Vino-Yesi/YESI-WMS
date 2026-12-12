@@ -60,9 +60,11 @@ async function authenticate(page: Page, password: string): Promise<'bootstrap' |
   if (/First-run setup/i.test(heading)) {
     await expect(page.getByText(/Create the first administrator for/i)).toBeVisible();
 
+    await expect(page.locator('input[autocomplete="username"]').first()).toHaveValue('vinoth');
+    await expect(page.locator('input[type="email"]').first()).toHaveValue('vinoth@yesi.ae');
     await page.getByPlaceholder('floor.admin').fill(ADMIN_USERNAME);
     await page.getByPlaceholder('Floor Administrator').fill('E2E Floor Administrator');
-    await page.getByPlaceholder('ops@yesi.ae').fill('e2e@yesi.example');
+    await page.locator('input[type="email"]').first().fill('e2e@yesi.example');
 
     // Bootstrap renders exactly two password fields: the new password and its
     // confirmation. Keep the locators DOM-attribute-specific so the confirmation

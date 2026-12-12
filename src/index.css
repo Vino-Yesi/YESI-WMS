@@ -57,6 +57,39 @@
 }
 
 @layer utilities {
+  .dashboard-home {
+    position: relative;
+    isolation: isolate;
+    min-height: 100%;
+  }
+
+  .dashboard-home::before {
+    content: '';
+    position: absolute;
+    inset: -1rem;
+    z-index: -1;
+    pointer-events: none;
+    background-image:
+      radial-gradient(ellipse at 12% 0%, rgba(74, 222, 128, 0.13), transparent 38%),
+      radial-gradient(ellipse at 92% 18%, rgba(20, 184, 116, 0.09), transparent 34%),
+      repeating-linear-gradient(45deg, rgba(110, 231, 183, 0.025) 0 1px, transparent 1px 48px),
+      repeating-linear-gradient(-45deg, rgba(110, 231, 183, 0.02) 0 1px, transparent 1px 48px),
+      linear-gradient(155deg, #102019 0%, #0b1511 52%, #0e1b15 100%);
+  }
+
+  .dashboard-panel {
+    background: linear-gradient(145deg, rgba(14, 32, 24, 0.94), rgba(9, 20, 16, 0.92));
+    border: 1px solid rgba(74, 222, 128, 0.14);
+    box-shadow: 0 12px 28px rgba(2, 8, 5, 0.24), inset 0 1px 0 rgba(220, 252, 231, 0.025);
+    backdrop-filter: blur(12px);
+    transition: border-color 160ms ease, box-shadow 160ms ease;
+  }
+
+  .dashboard-panel:hover {
+    border-color: rgba(74, 222, 128, 0.3);
+    box-shadow: 0 14px 32px rgba(2, 8, 5, 0.3), 0 0 18px rgba(34, 197, 94, 0.055);
+  }
+
   .glass-panel {
     background: rgba(13, 22, 19, 0.92);
     border: 1px solid rgba(148, 227, 178, 0.10);

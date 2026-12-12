@@ -79,6 +79,9 @@ Setup guides per marketplace: [`docs/MARKETPLACE-INTEGRATIONS.md`](docs/MARKETPL
 2. The password is validated in the browser *and* server-side: ≥10 characters, ≥3 of 4 character classes, not equal to the username, not on the common-password list.
 3. Operators created later (or migrated from a legacy build) are flagged `must_change_password` and are routed into **Rotate credential** mode at sign-in.
 
+For the step-by-step sign-in and warehouse workflow, see the
+[Operator Quick Start](docs/OPERATOR-QUICK-START.md).
+
 Development only: setting `VITE_WMS_ENABLE_DEMO_SEED=true` seeds a sample Ozon wave (SKUs, balances, orders). Demo accounts are created with `mustChangePassword: true`, and a production build never seeds demo data unless that flag is explicitly `true`. The active posture is surfaced on the boot screen.
 
 ---
