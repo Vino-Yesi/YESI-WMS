@@ -689,14 +689,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const loginDetailed = useCallback(
     async (username: string, password: string, requestedWarehouse?: string): Promise<LoginOutcome> => {
-      const cleanUser = username.trim();
+      let cleanUser = username.trim();
       const targetWh = (requestedWarehouse || WMS_DEFAULT_WAREHOUSE).trim().toUpperCase();
       setLastAuthError(null);
 
       if (!cleanUser || !password) {
-        const msg = 'Username and password are required.';
+        const msg = 'Username or e-mail and password are required.';
         setLastAuthError(msg);
         return { ok: false, code: 'INVALID_CREDENTIALS', message: msg };
+      }
+
+      if (cleanUser.includes('@')) {
+        try {
+          const normalizedEmail = cleanUser.toLowerCase();
+          const matchingUser = (await db.users.toArray()).find(
+            (candidate) => candidate.email?.trim().toLowerCase() === normalizedEmail,
+          );
+          if (matchingUser) cleanUser = matchingUser.username;
+        } catch {
+          // Keep the supplied identifier so cloud authentication can still run.
+        }
       }
 
       // Check durable local lockout state first (prevents brute-force across reloads)
@@ -1071,6 +1083,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               password: localHash,
               role: mappedRole === 'viewer' || mappedRole === 'auditor' ? 'operator' : mappedRole as 'admin' | 'supervisor' | 'operator',
               displayName: sessionUser.displayName,
+              email: input.email?.trim().toLowerCase() || null,
               createdAt: new Date().toISOString(),
               skillLevel: 5,
               tenantCode: sessionUser.tenantCode,
@@ -1096,6 +1109,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         username: cleanUser,
         password: input.password,
         displayName: input.displayName,
+        email: input.email,
         role: 'admin',
         tenantCode: DEFAULT_TENANT_CODE,
         warehouseCode: targetWh,

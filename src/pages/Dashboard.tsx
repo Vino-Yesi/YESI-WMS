@@ -221,10 +221,13 @@ export default function Dashboard() {
   const recentNotifications = notifications.slice(0, 5);
 
   return (
-    <div>
+    <div className="dashboard-home">
       {/* Page Header with live pulse and refresh */}
       <div className="mb-6 flex items-center justify-between">
         <div>
+          <p className="mb-1 text-[9px] font-semibold uppercase tracking-[0.24em] text-emerald-300/70">
+            Control tower · warehouse operations
+          </p>
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold text-text-primary">Operations Center</h1>
             <span className="relative flex h-2.5 w-2.5">
@@ -306,7 +309,7 @@ export default function Dashboard() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: kpi.delay, duration: 0.3 }}
-            className="glass-panel rounded-lg p-4"
+            className="dashboard-panel rounded-xl p-4"
           >
             <div className="flex items-center justify-between mb-3">
               <span className="text-[10px] text-text-secondary uppercase tracking-widest">{kpi.label}</span>
@@ -326,7 +329,7 @@ export default function Dashboard() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.2 + i * 0.05, duration: 0.3 }}
             onClick={() => navigate(link.path)}
-            className="glass-panel rounded-lg p-4 text-left hover:border-accent-sky/30 transition-all border border-transparent"
+            className="dashboard-panel rounded-xl p-4 text-left hover:border-accent-green/35 transition-all border border-transparent"
           >
             <div className="flex items-center justify-between mb-2">
               <link.icon className={`w-4 h-4 ${link.color}`} />
@@ -343,7 +346,7 @@ export default function Dashboard() {
         <motion.button
           initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}
           onClick={() => navigate('/posting-tracker')}
-          className="glass-panel rounded-lg p-3 text-left hover:border-accent-sky/30 transition-all border border-transparent flex items-center gap-3"
+          className="dashboard-panel rounded-xl p-3 text-left hover:border-accent-green/35 transition-all border border-transparent flex items-center gap-3"
         >
           <Camera className="w-4 h-4 text-accent-sky" />
           <div>
@@ -354,7 +357,7 @@ export default function Dashboard() {
         <motion.button
           initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.32 }}
           onClick={() => navigate('/barcode-scanner')}
-          className="glass-panel rounded-lg p-3 text-left hover:border-accent-sky/30 transition-all border border-transparent flex items-center gap-3"
+          className="dashboard-panel rounded-xl p-3 text-left hover:border-accent-green/35 transition-all border border-transparent flex items-center gap-3"
         >
           <QrCode className="w-4 h-4 text-accent-green" />
           <div>
@@ -365,7 +368,7 @@ export default function Dashboard() {
         <motion.button
           initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.34 }}
           onClick={() => navigate('/guardian')}
-          className="glass-panel rounded-lg p-3 text-left hover:border-accent-sky/30 transition-all border border-transparent flex items-center gap-3"
+          className="dashboard-panel rounded-xl p-3 text-left hover:border-accent-green/35 transition-all border border-transparent flex items-center gap-3"
         >
           <Wand2 className="w-4 h-4 text-accent-yellow" />
           <div>
@@ -376,7 +379,7 @@ export default function Dashboard() {
         <motion.button
           initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.36 }}
           onClick={() => navigate('/inbound')}
-          className="glass-panel rounded-lg p-3 text-left hover:border-accent-sky/30 transition-all border border-transparent flex items-center gap-3"
+          className="dashboard-panel rounded-xl p-3 text-left hover:border-accent-green/35 transition-all border border-transparent flex items-center gap-3"
         >
           <Truck className="w-4 h-4 text-accent-sky" />
           <div>
@@ -388,32 +391,32 @@ export default function Dashboard() {
 
       {/* Secondary Stats */}
       <div className="grid grid-cols-3 lg:grid-cols-6 gap-4 mb-6">
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="glass-panel rounded-lg p-4 text-center">
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="dashboard-panel rounded-xl p-4 text-center">
           <Package className="w-5 h-5 text-accent-sky mx-auto mb-2" />
           <div className="text-2xl font-bold text-text-primary">{stats.totalSkus}</div>
           <div className="text-[10px] text-text-secondary uppercase tracking-widest mt-1">Active SKUs</div>
         </motion.div>
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.22 }} className="glass-panel rounded-lg p-4 text-center">
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.22 }} className="dashboard-panel rounded-xl p-4 text-center">
           <RotateCcw className="w-5 h-5 text-accent-yellow mx-auto mb-2" />
           <div className="text-2xl font-bold text-text-primary">{stats.totalReturns}</div>
           <div className="text-[10px] text-text-secondary uppercase tracking-widest mt-1">Returns</div>
         </motion.div>
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.24 }} className="glass-panel rounded-lg p-4 text-center">
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.24 }} className="dashboard-panel rounded-xl p-4 text-center">
           <TrendingUp className="w-5 h-5 text-accent-green mx-auto mb-2" />
           <div className="text-2xl font-bold text-accent-green">{stats.avgFulfillmentRate.toFixed(0)}%</div>
           <div className="text-[10px] text-text-secondary uppercase tracking-widest mt-1">Fulfillment Rate</div>
         </motion.div>
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.26 }} className="glass-panel rounded-lg p-4 text-center">
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.26 }} className="dashboard-panel rounded-xl p-4 text-center">
           <Waves className="w-5 h-5 text-accent-sky mx-auto mb-2" />
           <div className="text-2xl font-bold text-text-primary">{stats.waveActive}</div>
           <div className="text-[10px] text-text-secondary uppercase tracking-widest mt-1">Active Waves</div>
         </motion.div>
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.28 }} className="glass-panel rounded-lg p-4 text-center">
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.28 }} className="dashboard-panel rounded-xl p-4 text-center">
           <ScanBarcode className="w-5 h-5 text-accent-yellow mx-auto mb-2" />
           <div className="text-2xl font-bold text-text-primary">{stats.workerTasksActive}</div>
           <div className="text-[10px] text-text-secondary uppercase tracking-widest mt-1">Tasks Active</div>
         </motion.div>
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="glass-panel rounded-lg p-4 text-center">
+        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }} className="dashboard-panel rounded-xl p-4 text-center">
           <Globe className="w-5 h-5 text-accent-green mx-auto mb-2" />
           <div className="text-2xl font-bold text-text-primary">{stats.postingCount}</div>
           <div className="text-[10px] text-text-secondary uppercase tracking-widest mt-1">Postings</div>
@@ -427,7 +430,7 @@ export default function Dashboard() {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.3, duration: 0.3 }}
-          className="glass-panel rounded-lg p-4"
+          className="dashboard-panel rounded-xl p-4"
         >
           <div className="flex items-center gap-2 mb-4">
             <TrendingUp className="w-4 h-4 text-accent-red" />
@@ -465,7 +468,7 @@ export default function Dashboard() {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.35, duration: 0.3 }}
-          className="glass-panel rounded-lg p-4"
+          className="dashboard-panel rounded-xl p-4"
         >
           <div className="flex items-center gap-2 mb-4">
             <Activity className="w-4 h-4 text-accent-sky" />
@@ -492,7 +495,7 @@ export default function Dashboard() {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.4, duration: 0.3 }}
-          className="glass-panel rounded-lg p-4"
+          className="dashboard-panel rounded-xl p-4"
         >
           <div className="flex items-center gap-2 mb-4">
             <Bell className="w-4 h-4 text-accent-yellow" />
@@ -535,7 +538,7 @@ export default function Dashboard() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.45, duration: 0.3 }}
-        className="glass-panel rounded-lg p-4 mt-4"
+        className="dashboard-panel rounded-xl p-4 mt-4"
       >
         <div className="flex items-center gap-2 mb-4">
           <AlertTriangle className="w-4 h-4 text-accent-red" />
@@ -571,7 +574,7 @@ export default function Dashboard() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.5, duration: 0.3 }}
-        className="glass-panel rounded-lg p-4 mt-4"
+        className="dashboard-panel rounded-xl p-4 mt-4"
       >
         <div className="flex items-center gap-2 mb-4">
           <Activity className="w-4 h-4 text-accent-green" />

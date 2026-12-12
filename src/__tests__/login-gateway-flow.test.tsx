@@ -119,7 +119,13 @@ async function renderLogin(): Promise<HTMLElement> {
       createElement(AuthProvider, null, createElement(Login)),
     ),
   );
-  await new Promise((r) => setTimeout(r, 60));
+  for (
+    let attempt = 0;
+    attempt < 500 && !container.querySelector('input[placeholder="Email, Telegram or phone number"]');
+    attempt++
+  ) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
   return container;
 }
 

@@ -145,6 +145,7 @@ describe('First-run administrator bootstrap', () => {
       username: 'floor.admin',
       password: 'Str0ng-Passphrase!',
       displayName: 'Floor Admin',
+      email: 'Vinoth@Yesi.ae',
     });
     expect(first.ok).toBe(true);
     expect(await requiresBootstrap()).toBe(false);
@@ -157,6 +158,7 @@ describe('First-run administrator bootstrap', () => {
 
     const admin = await db.users.where('username').equals('floor.admin').first();
     expect(admin?.role).toBe('admin');
+    expect(admin?.email).toBe('vinoth@yesi.ae');
     expect(isHashedSecret(admin?.password)).toBe(true);
     expect(admin?.tenantCode).toBe(TENANT);
     expect(admin?.warehouseCode).toBe(WH_A);

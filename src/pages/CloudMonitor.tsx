@@ -68,6 +68,17 @@ interface OutboxRow {
   lease_expires_at?: string | null;
 }
 
+interface MonitorNotice {
+  kind: 'success' | 'error';
+  message: string;
+}
+
+function describeError(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message;
+  if (typeof error === 'string' && error) return error;
+  return 'An unexpected error occurred.';
+}
+
 const OUTBOX_STATUS_STYLE: Record<string, string> = {
   published: 'bg-emerald-500/15 text-emerald-300',
   pending: 'bg-sky-500/15 text-sky-300',
@@ -102,39 +113,52 @@ export default function CloudMonitor() {
   const [outbox, setOutbox] = useState<OutboxRow[]>([]);
   const [outboxMetrics, setOutboxMetrics] = useState<WmsOutboxMetrics | null>(null);
   const [loading, setLoading] = useState(false);
-  const [actionBanner, setActionBanner] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<MonitorNotice | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     return subscribeSyncState(setSyncState);
   }, []);
 
-  const refreshTelemetry = useCallback(async () => {
+  const refreshTelemetry = useCallback(async (warehouseCode = syncState.warehouseCode): Promise<boolean> => {
     if (!isSupabaseConfigured) {
-      setEdgeHealth(await checkEdgeGatewayHealth(syncState.warehouseCode));
-      return;
+      setEdgeHealth(await checkEdgeGatewayHealth(warehouseCode));
+      setLoadError(null);
+      return true;
     }
     setLoading(true);
+    setLoadError(null);
     try {
       const [health, whList, ledgerRes, outboxRes, metrics] = await Promise.all([
-        checkEdgeGatewayHealth(syncState.warehouseCode),
+        checkEdgeGatewayHealth(warehouseCode),
         listCloudWarehouses(),
         supabase
           .from('wms_inventory_ledger')
           .select('id, sku_code, transaction_type, qty_delta, balance_before, balance_after, to_location_code, from_location_code, reference_type, reference_id, operator_name, created_at')
+          .eq('tenant_code', WMS_TENANT_CODE)
+          .eq('warehouse_code', warehouseCode)
           .order('created_at', { ascending: false })
           .limit(25),
         supabase
           .from('wms_event_outbox')
           .select('id, aggregate_type, aggregate_id, event_type, status, created_at, published_at, retry_count, error_message, lease_owner, lease_expires_at')
+          .eq('tenant_code', WMS_TENANT_CODE)
+          .eq('warehouse_code', warehouseCode)
           .order('created_at', { ascending: false })
           .limit(20),
         fetchCloudOutboxMetrics(syncState.warehouseCode),
       ]);
+      if (ledgerRes.error) throw new Error(`Inventory ledger query failed: ${ledgerRes.error.message}`);
+      if (outboxRes.error) throw new Error(`Event outbox query failed: ${outboxRes.error.message}`);
       setEdgeHealth(health);
       setWarehouses(whList);
       setLedger((ledgerRes.data || []) as LedgerRow[]);
       setOutbox((outboxRes.data || []) as OutboxRow[]);
       setOutboxMetrics(metrics);
+      return true;
+    } catch (error) {
+      setLoadError(`Telemetry refresh failed: ${describeError(error)} Existing values may be stale; retry to verify.`);
+      return false;
     } finally {
       setLoading(false);
     }
@@ -146,20 +170,42 @@ export default function CloudMonitor() {
 
   const handleManualSync = async () => {
     setLoading(true);
-    const drained = await drainLocalOutbox();
-    await pullCloudSnapshotToEdge(syncState.warehouseCode);
-    await refreshTelemetry();
-    setActionBanner(`Synchronized ${syncState.warehouseCode} (${drained.processed} local edge events pushed).`);
-    setTimeout(() => setActionBanner(null), 4000);
+    setActionNotice(null);
+    try {
+      const drained = await drainLocalOutbox();
+      const pulled = await pullCloudSnapshotToEdge(syncState.warehouseCode);
+      if (!pulled) {
+        setActionNotice({
+          kind: 'error',
+          message: `Cloud snapshot pull did not complete for ${syncState.warehouseCode}. Local work remains on this device.`,
+        });
+        return;
+      }
+      if (!(await refreshTelemetry())) return;
+      setActionNotice({
+        kind: 'success',
+        message: `Synchronized ${syncState.warehouseCode} (${drained.processed} local edge events pushed).`,
+      });
+    } catch (error) {
+      setActionNotice({ kind: 'error', message: `Synchronization failed: ${describeError(error)}` });
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleFlushOutbox = async () => {
     setLoading(true);
-    const res = await flushCloudOutbox(syncState.warehouseCode);
-    await refreshTelemetry();
-    if (!res.ok) {
-      setActionBanner(res.error || 'Could not reach the Edge Function outbox publisher.');
-    } else {
+    setActionNotice(null);
+    try {
+      const res = await flushCloudOutbox(syncState.warehouseCode);
+      if (!res.ok) {
+        setActionNotice({
+          kind: 'error',
+          message: res.error || 'Could not reach the Edge Function outbox publisher.',
+        });
+        return;
+      }
+      const telemetryRefreshed = await refreshTelemetry();
       const parts = [
         `claimed ${res.claimed ?? 0}`,
         `delivered ${res.delivered ?? 0} over HTTP`,
@@ -169,31 +215,61 @@ export default function CloudMonitor() {
       if (res.dead_lettered) parts.push(`quarantined ${res.dead_lettered} to dead-letter`);
       // Only report what the gateway actually did — a flush with no subscribers
       // configured publishes nothing and must say so.
-      setActionBanner(
-        res.delivered === 0 && res.broadcast === 0
-          ? `Outbox flush finished but nothing was published (${parts.join(', ')}). Configure at least one HTTP subscriber in wms_integration_endpoints to fan events out.`
-          : `Outbox flush: ${parts.join(' · ')}${res.http_targets?.length ? ` → ${res.http_targets.join(', ')}` : ''}.`,
-      );
+      setActionNotice({
+        kind: 'success',
+        message:
+          res.delivered === 0 && res.broadcast === 0
+            ? `Outbox flush finished but nothing was published (${parts.join(', ')}). Configure at least one HTTP subscriber in wms_integration_endpoints to fan events out.${telemetryRefreshed ? '' : ' The monitor data could not be refreshed.'}`
+            : `Outbox flush: ${parts.join(' · ')}${res.http_targets?.length ? ` → ${res.http_targets.join(', ')}` : ''}.${telemetryRefreshed ? '' : ' The monitor data could not be refreshed.'}`,
+      });
+    } catch (error) {
+      setActionNotice({ kind: 'error', message: `Outbox flush failed: ${describeError(error)}` });
+    } finally {
+      setLoading(false);
     }
-    setTimeout(() => setActionBanner(null), 7000);
   };
 
   const handleSwitchWarehouse = async (code: string) => {
     setLoading(true);
-    const scopeCheck = await switchWarehouse(code);
-    if (!scopeCheck.ok) {
+    setActionNotice(null);
+    try {
+      const scopeCheck = await switchWarehouse(code);
+      if (!scopeCheck.ok) {
+        setActionNotice({ kind: 'error', message: `Access denied: ${scopeCheck.error}` });
+        return;
+      }
+      setEdgeHealth(null);
+      setLedger([]);
+      setOutbox([]);
+      setOutboxMetrics(null);
+      await setActiveWarehouseCode(code);
+      if (!(await refreshTelemetry(code))) return;
+      setActionNotice({ kind: 'success', message: `Switched active fulfillment warehouse to ${code}.` });
+    } catch (error) {
+      setActionNotice({ kind: 'error', message: `Warehouse switch failed: ${describeError(error)}` });
+    } finally {
       setLoading(false);
-      setActionBanner(`Access denied: ${scopeCheck.error}`);
-      setTimeout(() => setActionBanner(null), 4000);
-      return;
     }
-    await setActiveWarehouseCode(code);
-    await refreshTelemetry();
-    setActionBanner(`Switched active fulfillment warehouse to ${code}.`);
-    setTimeout(() => setActionBanner(null), 4000);
   };
 
   const kpis = edgeHealth?.kpis || syncState.kpis;
+  const deadLetterCount = outboxMetrics?.dead_letter ?? kpis?.outbox_dead_letter ?? null;
+  const coreStatusLabel =
+    edgeHealth?.status === 'healthy'
+      ? 'ACTIVE · ACID'
+      : edgeHealth?.status === 'degraded'
+        ? 'DEGRADED'
+        : edgeHealth?.status === 'offline'
+          ? 'OFFLINE / UNKNOWN'
+          : 'CHECKING…';
+  const coreStatusColor =
+    edgeHealth?.status === 'healthy'
+      ? 'bg-emerald-400'
+      : edgeHealth?.status === 'degraded'
+        ? 'bg-amber-400'
+        : edgeHealth?.status === 'offline'
+          ? 'bg-rose-400'
+          : 'bg-white/30';
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto">
@@ -210,6 +286,15 @@ export default function CloudMonitor() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void refreshTelemetry()}
+            disabled={loading}
+            className="px-3 py-2 rounded-lg text-xs font-semibold border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 flex items-center gap-1.5 disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh status
+          </button>
           <button
             type="button"
             onClick={handleFlushOutbox}
@@ -231,10 +316,36 @@ export default function CloudMonitor() {
         </div>
       </div>
 
-      {actionBanner && (
-        <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-3.5 py-2 text-xs text-sky-200 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-sky-400 shrink-0" />
-          {actionBanner}
+      {loadError && (
+        <div role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3.5 py-2 text-xs text-rose-100 flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+          <span className="flex-1">{loadError}</span>
+          <button
+            type="button"
+            onClick={() => void refreshTelemetry()}
+            disabled={loading}
+            className="rounded-md border border-rose-400/30 px-2.5 py-1 text-[11px] font-semibold hover:bg-rose-400/10 disabled:opacity-50"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {actionNotice && (
+        <div
+          role={actionNotice.kind === 'error' ? 'alert' : 'status'}
+          className={`rounded-lg px-3.5 py-2 text-xs flex items-center gap-2 ${
+            actionNotice.kind === 'error'
+              ? 'border border-rose-500/30 bg-rose-500/10 text-rose-100'
+              : 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-100'
+          }`}
+        >
+          {actionNotice.kind === 'error' ? (
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          )}
+          {actionNotice.message}
         </div>
       )}
 
@@ -246,8 +357,8 @@ export default function CloudMonitor() {
             <Database className="w-4 h-4 text-emerald-400" />
           </div>
           <div className="mt-2 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span className="text-base font-bold text-white">ACTIVE · ACID</span>
+            <span className={`w-2 h-2 rounded-full ${coreStatusColor} ${edgeHealth?.status === 'healthy' ? 'animate-pulse' : ''}`} />
+            <span className="text-base font-bold text-white">{coreStatusLabel}</span>
           </div>
           <p className="text-[11px] text-white/40 mt-1 truncate font-mono">{SUPABASE_URL.replace('https://', '')}</p>
         </div>
@@ -316,17 +427,17 @@ export default function CloudMonitor() {
             <HardDrive className="w-4 h-4 text-amber-400" />
           </div>
           <div className="mt-2 text-base font-bold text-white">
-            {syncState.pendingOutbox} Local · {kpis?.outbox_pending ?? 0} Cloud
+            {syncState.pendingOutbox} Local · {kpis?.outbox_pending ?? 'n/a'} Cloud
           </div>
           <p className="text-[11px] text-white/40 mt-1">
             Status: <span className="uppercase text-emerald-400">{syncState.status}</span>
           </p>
           <p className="text-[11px] text-white/40 mt-1 flex items-center gap-2">
             <span>
-              Dead-letter: <span className={`font-mono ${(outboxMetrics?.dead_letter ?? 0) > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>{outboxMetrics?.dead_letter ?? kpis?.outbox_dead_letter ?? 0}</span>
+              Dead-letter: <span className={`font-mono ${deadLetterCount == null ? 'text-white/60' : deadLetterCount > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>{deadLetterCount ?? 'n/a'}</span>
             </span>
             <span>
-              Leased: <span className="font-mono text-white/70">{outboxMetrics?.processing ?? 0}</span>
+              Leased: <span className="font-mono text-white/70">{outboxMetrics?.processing ?? 'n/a'}</span>
             </span>
             {(outboxMetrics?.stale_leases ?? 0) > 0 && (
               <span className="text-amber-400 font-mono">{outboxMetrics?.stale_leases} stale</span>
@@ -335,12 +446,12 @@ export default function CloudMonitor() {
         </div>
 
         {/* Dead-letter queue — events the gateway gave up on */}
-        {(outboxMetrics?.dead_letter ?? 0) > 0 && (
+        {(deadLetterCount ?? 0) > 0 && (
           <div className="glass-panel rounded-xl border border-rose-500/25 bg-rose-500/[0.04] p-4">
             <div className="flex items-center gap-2 mb-2">
               <AlertTriangle className="w-4 h-4 text-rose-400" />
               <h2 className="text-sm font-semibold text-white">
-                Dead-Letter Queue ({outboxMetrics?.dead_letter})
+                Dead-Letter Queue ({deadLetterCount})
               </h2>
             </div>
             <p className="text-[11px] text-white/50 mb-2">
@@ -415,19 +526,19 @@ export default function CloudMonitor() {
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[
-              { label: 'Active SKUs', value: kpis?.active_skus ?? 0, color: 'text-white' },
-              { label: 'On-Hand Units', value: kpis?.total_on_hand ?? 0, color: 'text-emerald-400' },
-              { label: 'Reserved (FEFO)', value: kpis?.total_reserved ?? 0, color: 'text-amber-400' },
-              { label: 'Available ATP', value: kpis?.total_available ?? 0, color: 'text-sky-400' },
-              { label: 'Quarantine Units', value: kpis?.quarantine_units ?? 0, color: 'text-rose-400' },
-              { label: 'Active Bins', value: kpis?.active_bins ?? 0, color: 'text-white' },
-              { label: 'Open Orders', value: kpis?.open_orders ?? 0, color: 'text-white' },
-              { label: 'Shipped Today', value: kpis?.shipped_today ?? 0, color: 'text-emerald-400' },
-              { label: 'Shipped (all time)', value: kpis?.shipped_orders ?? 0, color: 'text-emerald-300/70' },
-              { label: 'Putaway Queue', value: kpis?.open_putaway_tasks ?? 0, color: 'text-violet-400' },
-              { label: 'Active QC Holds', value: kpis?.active_qc_holds ?? 0, color: 'text-rose-400' },
-              { label: 'Allocation Conflicts (24h)', value: kpis?.allocation_conflicts ?? 0, color: 'text-amber-400' },
-              { label: 'Outbox Dead-Letter', value: kpis?.outbox_dead_letter ?? 0, color: 'text-rose-400' },
+              { label: 'Active SKUs', value: kpis?.active_skus ?? 'n/a', color: 'text-white' },
+              { label: 'On-Hand Units', value: kpis?.total_on_hand ?? 'n/a', color: 'text-emerald-400' },
+              { label: 'Reserved (FEFO)', value: kpis?.total_reserved ?? 'n/a', color: 'text-amber-400' },
+              { label: 'Available ATP', value: kpis?.total_available ?? 'n/a', color: 'text-sky-400' },
+              { label: 'Quarantine Units', value: kpis?.quarantine_units ?? 'n/a', color: 'text-rose-400' },
+              { label: 'Active Bins', value: kpis?.active_bins ?? 'n/a', color: 'text-white' },
+              { label: 'Open Orders', value: kpis?.open_orders ?? 'n/a', color: 'text-white' },
+              { label: 'Shipped Today', value: kpis?.shipped_today ?? 'n/a', color: 'text-emerald-400' },
+              { label: 'Shipped (all time)', value: kpis?.shipped_orders ?? 'n/a', color: 'text-emerald-300/70' },
+              { label: 'Putaway Queue', value: kpis?.open_putaway_tasks ?? 'n/a', color: 'text-violet-400' },
+              { label: 'Active QC Holds', value: kpis?.active_qc_holds ?? 'n/a', color: 'text-rose-400' },
+              { label: 'Allocation Conflicts (24h)', value: kpis?.allocation_conflicts ?? 'n/a', color: 'text-amber-400' },
+              { label: 'Outbox Dead-Letter', value: kpis?.outbox_dead_letter ?? 'n/a', color: 'text-rose-400' },
               { label: 'Avg Sync Latency', value: kpis?.avg_sync_latency_ms != null ? `${Math.round(kpis.avg_sync_latency_ms)} ms` : 'n/a', color: 'text-sky-400' },
             ].map((m) => (
               <div key={m.label} className="rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">

@@ -59,6 +59,9 @@ async function renderLogin(): Promise<HTMLElement> {
   // A fresh profile has no operator rows at all: that is the bootstrap path.
   const { db } = await import('@/lib/db');
   const hasUsers = (await db.users.count()) > 0;
+  const readySelector = hasUsers
+    ? 'input[placeholder="Email, Telegram or phone number"]'
+    : 'input[placeholder="floor.admin"]';
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -70,9 +73,17 @@ async function renderLogin(): Promise<HTMLElement> {
       createElement(AuthProvider, null, createElement(Login)),
     ),
   );
-  // let the auth provider's async bootstrap probe settle
-  await new Promise((r) => setTimeout(r, hasUsers ? 60 : 250));
+  // The page waits for the account-setup probe before exposing either sign-in form.
+  for (let attempt = 0; attempt < 500 && !container.querySelector(readySelector); attempt++) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
   return container;
+}
+
+function typeInto(el: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+  setter.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
 beforeEach(async () => {
@@ -129,8 +140,8 @@ describe('login page', () => {
   it('refuses an invalid phone number before any delivery attempt', async () => {
     const el = await renderLogin();
     const input = el.querySelector<HTMLInputElement>('input[placeholder="Email, Telegram or phone number"]')!;
-    input.value = '+971 5';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
+    typeInto(input, '+971 52 44');
+    await new Promise((r) => setTimeout(r, 20));
     el.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
     await new Promise((r) => setTimeout(r, 40));
     expect(el.textContent).toMatch(/not a valid international number|Enter your/i);

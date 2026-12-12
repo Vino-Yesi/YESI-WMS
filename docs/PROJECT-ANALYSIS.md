@@ -71,3 +71,75 @@ Deferred (tracked): C3 shared virtualization hook (needs a page-by-page render a
 ## 5. Verdict
 
 The project is production-credible: the failure paths that matter offline (outbox, breaker, secrets, rotation) are engineered, not declared. The remaining risk is **time** — unbounded tables, unguarded global errors, and vendor creep are all slow-motion failures that only appear on real floor devices after months. This pass closes three of them and makes releases repeatable.
+
+## 6. Current assessment (2026-12-06)
+
+The sections above record the v1.4 baseline and its enhancement pass. The current
+application has since added marketplace adapters, encrypted credential handling,
+OTP/Telegram login, i18n/RTL, reduced-motion support, barcode navigation,
+virtualized views, and end-to-end bootstrap coverage.
+
+### Current strengths
+
+- **Offline operations have a real recovery path.** IndexedDB-backed inventory,
+  leased/idempotent outbox delivery, retry limits, and a visible dead-letter queue
+  let the floor continue through connectivity loss without silently discarding
+  queued work.
+- **External integrations have layered safeguards.** Marketplace credentials are
+  held in an encrypted vault; HTTP calls use URL validation, timeouts, rate limits,
+  retry/backoff, and circuit breaking; inbound webhooks are signed and replay
+  checked.
+- **Warehouse workflows are grounded in data.** Stock is dimensional, allocation
+  is FEFO, and operational screens distinguish unavailable values from measured
+  counts.
+- **The release path is automated.** Pull requests run secret/config checks,
+  dependency audit, lint, unit tests, production builds, bundle budgets, and a
+  Playwright smoke flow. Tagged or manually dispatched releases build checksummed
+  offline bundles and optional cloud-configured bundles.
+- **The dark visual system is consistent.** The ink background and textured green
+  accents are already established; keep new operational states within that system
+  and preserve clear warning/error contrast.
+
+### Current trade-offs and risks
+
+- **Some dashboards still materialize complete warehouse collections.** The local
+  dashboard loads full inventory and order lists to derive alerts and summaries.
+  This is acceptable for smaller sites but can increase memory and refresh time
+  as warehouse history grows. Move long-lived reporting toward indexed aggregates
+  or bounded cursors after measuring real-device performance.
+- **Legacy local tables are not uniformly indexed by tenant and warehouse.**
+  Inventory, orders, stock balances, and movements have compound scope indexes,
+  while some operational tables retain older status-only indexes. Review each
+  table's write/backfill history before adding scope filters; never assign an
+  unknown legacy row to a warehouse by assumption.
+- **Browser-side secret protection has a defined limit.** A non-extractable
+  WebCrypto key protects secrets at rest, but same-origin script execution can
+  still use the vault while the application is open. Keep CSP/dependency
+  hygiene, minimize third-party script execution, and move provider calls behind
+  a server proxy when a deployment requires stronger secret isolation.
+- **Release bundles are intentionally not PR checks.** `release-dist.yml` runs on
+  manual dispatch and version tags; a missing check run on an ordinary PR is
+  expected. Use the main CI workflow for PR quality gates and reserve bundle
+  creation for release events.
+
+### Recommended next steps
+
+1. Measure IndexedDB query time and memory on representative floor devices before
+   optimizing. Add bounded/indexed reporting where the measurements show
+   refresh or memory pressure.
+2. Audit tenant/warehouse fields and migration paths for cycle counts, labor tasks,
+   waves, and posting records. Add scope indexes only after legacy-row semantics
+   are explicitly defined and covered by migration tests.
+3. Keep provider credentials out of client configuration. For higher-risk
+   deployments, proxy marketplace API calls through a server-side integration
+   service with per-tenant secret management and auditable rotation.
+4. Treat live-provider contract tests and deployment verification as separate
+   release stages: unit tests should stay deterministic, while sandbox/API tests
+   should be gated on explicit credentials and an isolated provider account.
+
+### Monitoring improvement
+
+Cloud Monitor now scopes its ledger and outbox queries to the selected tenant and
+warehouse, reports query/action failures with a retry path, and displays `n/a`
+when cloud metrics are unavailable instead of presenting missing telemetry as
+zero or showing the database as unconditionally healthy.
