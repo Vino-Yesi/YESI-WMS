@@ -15,6 +15,7 @@ const isTauriBuild = !!process.env.TAURI_ENV_PLATFORM || !!process.env.TAURI_ENV
  * Keep React + Dexie + Recharts in one chunk; isolate only independent heavy vendors.
  */
 export default defineConfig(({ command }) => ({
+  root: path.resolve(__dirname, 'WMS-FRONT'),
   base: command === 'serve' ? '/' : './',
   plugins: [
     // inspectAttr(),
@@ -111,7 +112,7 @@ export default defineConfig(({ command }) => ({
   envPrefix: ['VITE_', 'TAURI_'],
   clearScreen: false,
   /**
-   * Unit tests (vitest) live in `src/__tests__` and run against a DOM shim +
+   * Unit tests (vitest) live in `src/__tests__` from the frontend root and run against a DOM shim +
    * fake IndexedDB. Playwright owns `e2e/` and is invoked separately
    * (`npm run test:e2e`), so it is excluded here to keep a bare `vitest`
    * run from failing on browser-driver specs.
@@ -119,14 +120,16 @@ export default defineConfig(({ command }) => ({
   test: {
     environment: 'happy-dom',
     include: ['src/**/*.test.{ts,tsx}'],
-    exclude: ['e2e/**', 'node_modules/**', 'dist/**'],
+    exclude: ['e2e/**', '../node_modules/**', '../dist/**'],
     restoreMocks: true,
   },
   resolve: {
-    alias: { "@": path.resolve(__dirname, "./src") },
+    alias: { "@": path.resolve(__dirname, "./WMS-FRONT/src") },
     dedupe: ['react', 'react-dom', 'react-router', 'react-router-dom'],
   },
   build: {
+    outDir: path.resolve(__dirname, 'dist'),
+    emptyOutDir: true,
     target: process.env.TAURI_ENV_PLATFORM === 'windows' ? 'chrome105' : 'safari13',
     minify: !process.env.TAURI_ENV_DEBUG ? 'esbuild' : false,
     sourcemap: !!process.env.TAURI_ENV_DEBUG,

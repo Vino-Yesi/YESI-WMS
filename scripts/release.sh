@@ -24,7 +24,7 @@ fi
 echo "→ gates: security"
 npm run check:security
 echo "→ gates: tests"
-npx vitest run src/__tests__ --reporter=json --outputFile=/tmp/release-tests.json >/dev/null 2>&1
+npx vitest run --reporter=json --outputFile=/tmp/release-tests.json >/dev/null 2>&1
 python3 - <<'PY'
 import json, sys
 d = json.load(open('/tmp/release-tests.json'))

@@ -45,7 +45,7 @@ SIM.
 
 ## 2. Channel resolution order
 
-`resolveOtpTarget()` in `src/lib/otpLogin.ts` is the single decision point:
+`resolveOtpTarget()` in `WMS-FRONT/src/lib/otpLogin.ts` is the single decision point:
 
 | Identifier typed | Resolution |
 |---|---|
@@ -136,7 +136,7 @@ for the target-project and credential checklist.
 #### Deploying `wms-api` — two supported paths
 
 **A. GitHub Actions (recommended, no laptop needed).** The workflow deploys on
-any push to `main` that touches `supabase/functions/**`, and can be run manually
+any push to `main` that touches `WMS-BACK/supabase/functions/**`, and can be run manually
 from the Actions tab. It needs one repository secret:
 
 | Name | Where to get it | Scope |
@@ -277,13 +277,13 @@ audit row with the masked number and the request id.
 
 ## 8. Tests
 
-* `src/__tests__/telegram-gateway.test.ts` — 20 tests: E.164 normalisation
+* `WMS-FRONT/src/__tests__/telegram-gateway.test.ts` — 20 tests: E.164 normalisation
   (including `00971…` and national-format refusal), token sealing/redaction,
   send (`code_length`, `ttl`, bearer header, no client-supplied code), request
   binding, `code_valid` versus every failure status, transport failure never
   passing, revoke, `checkSendAbility` probe, channel preference order, and the
   "proven but unenrolled number is not a login" rule.
-* `src/__tests__/login-page.test.tsx` — 4 tests guarding the reference login
+* `WMS-FRONT/src/__tests__/login-page.test.tsx` — 4 tests guarding the reference login
   surface (brand, single identifier field, `Get code` action, password escape
   hatch, phone validation before any network call, local brand asset).
 

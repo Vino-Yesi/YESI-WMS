@@ -29,6 +29,9 @@ jobs:
   drop-bundle:
     name: Build & publish drop-ready bundles
     runs-on: ubuntu-latest
+    env:
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -62,16 +65,14 @@ jobs:
             yesi-wms-drop-offline-*.zip.sha256
 
       - name: Build cloud-configured bundle
-        if: ${{ secrets.VITE_SUPABASE_URL != '' && secrets.VITE_SUPABASE_ANON_KEY != '' }}
+        if: env.VITE_SUPABASE_URL != '' && env.VITE_SUPABASE_ANON_KEY != ''
         env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
           VITE_WMS_TENANT_CODE: YESI-FZCO
           VITE_WMS_DEFAULT_WAREHOUSE: DXB-FC1
         run: npm run build
 
       - name: Package cloud bundle with checksum
-        if: ${{ secrets.VITE_SUPABASE_URL != '' && secrets.VITE_SUPABASE_ANON_KEY != '' }}
+        if: env.VITE_SUPABASE_URL != '' && env.VITE_SUPABASE_ANON_KEY != ''
         run: |
           set -euo pipefail
           name="yesi-wms-drop-cloud-${GITHUB_SHA:0:7}"
@@ -80,7 +81,7 @@ jobs:
           cat "${name}.zip.sha256"
 
       - name: Upload cloud bundle
-        if: ${{ secrets.VITE_SUPABASE_URL != '' && secrets.VITE_SUPABASE_ANON_KEY != '' }}
+        if: env.VITE_SUPABASE_URL != '' && env.VITE_SUPABASE_ANON_KEY != ''
         uses: actions/upload-artifact@v4
         with:
           name: yesi-wms-drop-cloud

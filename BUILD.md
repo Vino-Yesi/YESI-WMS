@@ -95,7 +95,7 @@ This project includes MinGW-w64 for environments without Visual Studio.
 After a successful build, find your installers in:
 
 ```
-src-tauri/target/release/bundle/
+WMS-APP/src-tauri/target/release/bundle/
 ├── msi/
 │   └── YESI-FULFILLMENT_1.0.0_x64_en-US.msi    ← Windows Installer
 ├── nsis/
@@ -142,7 +142,7 @@ npm run tauri android build -- --release --aab
 ### Output Files
 
 ```
-src-tauri/gen/android/app/build/outputs/
+WMS-APP/src-tauri/gen/android/app/build/outputs/
 ├── apk/
 │   └── release/
 │       └── app-release.apk
@@ -185,7 +185,7 @@ npm run tauri ios build -- --target aarch64-apple-ios
 ### Output Files
 
 ```
-src-tauri/gen/ios/build/
+WMS-APP/src-tauri/gen/ios/build/
 ```
 
 Open the generated `.xcodeproj` in Xcode to sign, archive, and distribute.
@@ -198,7 +198,7 @@ The app is also a fully functional Progressive Web App:
 
 1. **Install on mobile**: Visit the hosted URL in Chrome/Safari and tap "Add to Home Screen"
 2. **Works offline**: Dexie (IndexedDB) stores all data locally
-3. **Icons**: PWA icons are generated in `public/` (192x192 and 512x512)
+3. **Icons**: PWA icons are stored in `WMS-FRONT/public/` (192x192 and 512x512)
 
 To deploy the PWA:
 

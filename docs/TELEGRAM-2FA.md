@@ -54,7 +54,7 @@ operator types the code → session issued (audited LOGIN_2FA_SUCCESS)
 
 ## Tests
 
-22 tests in `src/__tests__/telegram-otp.test.ts`: OTP lifecycle (send/verify/reuse/attempts/expiry/no-challenge), throttling, pure policy (`otpHoldDecision`), link extraction + `getUpdates` flow, token sealing (plaintext-leak assertions on preferences), redaction, SSRF rejection, `getMe` probe — all against a mocked `fetch`.
+22 tests in `WMS-FRONT/src/__tests__/telegram-otp.test.ts`: OTP lifecycle (send/verify/reuse/attempts/expiry/no-challenge), throttling, pure policy (`otpHoldDecision`), link extraction + `getUpdates` flow, token sealing (plaintext-leak assertions on preferences), redaction, SSRF rejection, `getMe` probe — all against a mocked `fetch`.
 
 ## Cost
 

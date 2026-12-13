@@ -1,6 +1,6 @@
 name: Deploy Supabase Edge Functions
 
-# Deploys `supabase/functions/**` to the linked project.
+# Deploys `WMS-BACK/supabase/functions/**` to the linked project.
 #
 # Why this exists: `wms-api` is the Telegram Gateway proxy, and the phone sign-in
 # path is dead until it is deployed. Deploying by hand needs a Supabase personal
@@ -20,8 +20,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'supabase/functions/**'
-      - 'supabase/config.toml'
+      - 'WMS-BACK/supabase/functions/**'
+      - 'WMS-BACK/supabase/config.toml'
       - 'scripts/check-edge-secrets.mjs'
       - '.github/workflows/deploy-edge-functions.yml'
   workflow_dispatch:
@@ -53,6 +53,7 @@ jobs:
 
       - name: Deploy functions
         if: env.SUPABASE_ACCESS_TOKEN != ''
+        working-directory: WMS-BACK
         run: |
           npx --yes supabase@2 functions deploy \
             --project-ref "$PROJECT_REF" \
