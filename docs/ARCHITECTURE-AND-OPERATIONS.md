@@ -1,6 +1,11 @@
 # YESI-WMS — Enterprise Fulfillment Architecture & Operations Guide
 
-> Verified against the live Supabase project (`xtbbnnwthhngapmxqyis`, PostgreSQL 17.11, `ap-south-1`) on 2026-11-14:
+> Historical schema snapshot verified on 2026-11-14 against project
+> `xtbbnnwthhngapmxqyis` (PostgreSQL 17.11, `ap-south-1`). The deployment
+> runbook later identifies `soxaauqlzdjvalyllaxy` as the pilot project; these
+> references are not interchangeable. Verify the intended project in the
+> dashboard before connecting or applying migrations (see
+> [`docs/SUPABASE-ACCESS-AND-CREDENTIALS.md`](SUPABASE-ACCESS-AND-CREDENTIALS.md)).
 > **53** `public.wms_*` tables · **2** views · **29** `wms_*` functions · **122** indexes · **103** RLS policies · **0** tables with RLS disabled.
 
 ---

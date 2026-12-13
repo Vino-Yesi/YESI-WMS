@@ -76,47 +76,31 @@ export async function runSystemCleanup(): Promise<CleanupReport> {
 
   // 1. Audit logs older than retention
   const auditCutoff = new Date(now.getTime() - config.auditLogRetentionDays * 86400000).toISOString();
-  const oldAudits = await db.auditLogs.where('timestamp').below(auditCutoff).toArray();
-  if (oldAudits.length > 0) {
-    await db.auditLogs.bulkDelete(oldAudits.map(a => a.id!).filter(Boolean));
-    report.auditLogsDeleted = oldAudits.length;
-    report.estimatedBytesFreed += oldAudits.length * 200;
-  }
+  report.auditLogsDeleted = await db.auditLogs.where('timestamp').below(auditCutoff).delete();
+  report.estimatedBytesFreed += report.auditLogsDeleted * 200;
 
   // 2. Inventory movements older than retention
   const moveCutoff = new Date(now.getTime() - config.movementRetentionDays * 86400000).toISOString();
-  const oldMovements = await db.inventoryMovements.where('timestamp').below(moveCutoff).toArray();
-  if (oldMovements.length > 0) {
-    await db.inventoryMovements.bulkDelete(oldMovements.map(m => m.id!).filter(Boolean));
-    report.inventoryMovementsDeleted = oldMovements.length;
-    report.estimatedBytesFreed += oldMovements.length * 300;
-  }
+  report.inventoryMovementsDeleted = await db.inventoryMovements.where('timestamp').below(moveCutoff).delete();
+  report.estimatedBytesFreed += report.inventoryMovementsDeleted * 300;
 
   // 3. Completed worker tasks older than retention
   const taskCutoff = new Date(now.getTime() - config.completedTaskRetentionDays * 86400000).toISOString();
-  const oldTasks = await db.workerTasks
+  report.oldCompletedTasksDeleted = await db.workerTasks
     .where('createdAt')
     .below(taskCutoff)
     .and(t => t.status === 'completed')
-    .toArray();
-  if (oldTasks.length > 0) {
-    await db.workerTasks.bulkDelete(oldTasks.map(t => t.id!).filter(Boolean));
-    report.oldCompletedTasksDeleted = oldTasks.length;
-    report.estimatedBytesFreed += oldTasks.length * 400;
-  }
+    .delete();
+  report.estimatedBytesFreed += report.oldCompletedTasksDeleted * 400;
 
   // 4. Released/rejected QC holds older than retention
   const qcCutoff = new Date(now.getTime() - config.releasedQCHoldRetentionDays * 86400000).toISOString();
-  const oldQCs = await db.qcHolds
+  report.qcHoldsDeleted = await db.qcHolds
     .where('createdAt')
     .below(qcCutoff)
     .and(q => q.status !== 'hold')
-    .toArray();
-  if (oldQCs.length > 0) {
-    await db.qcHolds.bulkDelete(oldQCs.map(q => q.id!).filter(Boolean));
-    report.qcHoldsDeleted = oldQCs.length;
-    report.estimatedBytesFreed += oldQCs.length * 250;
-  }
+    .delete();
+  report.estimatedBytesFreed += report.qcHoldsDeleted * 250;
 
   // 5. Clear service worker caches if available
   if ('caches' in window) {
@@ -147,34 +131,19 @@ export async function runSystemCleanup(): Promise<CleanupReport> {
 
   // 5.5 v1.5 — marketplace pipeline logs (sync logs, push events, webhook dedupe)
   const mpCutoff = new Date(now.getTime() - config.marketplaceLogRetentionDays * 86400000).toISOString();
-  {
-    const mp = db as unknown as {
-      marketplaceSyncLogs: { filter: (f: (r: { createdAt: string }) => boolean) => { toArray: () => Promise<{ id?: number; createdAt: string }[]> } };
-      marketplaceEvents: { filter: (f: (r: { createdAt: string; status: string }) => boolean) => { toArray: () => Promise<{ id?: number; createdAt: string; status: string }[]> } };
-      webhookEvents: { filter: (f: (r: { seenAt: string }) => boolean) => { toArray: () => Promise<{ id?: number; seenAt: string }[]> } };
-    };
-    const oldSyncLogs = await mp.marketplaceSyncLogs.filter((r) => r.createdAt < mpCutoff).toArray();
-    if (oldSyncLogs.length > 0) {
-      await db.table('marketplaceSyncLogs').bulkDelete(oldSyncLogs.map((r) => r.id!).filter(Boolean));
-      report.marketplaceSyncLogsDeleted = oldSyncLogs.length;
-      report.estimatedBytesFreed += oldSyncLogs.length * 350;
-    }
-    // only terminal push events (done/dead) are prunable — queued/in-flight stay
-    const oldEvents = await mp.marketplaceEvents
-      .filter((r) => r.createdAt < mpCutoff && (r.status === 'done' || r.status === 'dead'))
-      .toArray();
-    if (oldEvents.length > 0) {
-      await db.table('marketplaceEvents').bulkDelete(oldEvents.map((r) => r.id!).filter(Boolean));
-      report.marketplaceEventsDeleted = oldEvents.length;
-      report.estimatedBytesFreed += oldEvents.length * 400;
-    }
-    const oldWebhooks = await mp.webhookEvents.filter((r) => r.seenAt < mpCutoff).toArray();
-    if (oldWebhooks.length > 0) {
-      await db.table('webhookEvents').bulkDelete(oldWebhooks.map((r) => r.id!).filter(Boolean));
-      report.webhookEventsDeleted = oldWebhooks.length;
-      report.estimatedBytesFreed += oldWebhooks.length * 150;
-    }
-  }
+  report.marketplaceSyncLogsDeleted = await db.marketplaceSyncLogs.where('createdAt').below(mpCutoff).delete();
+  report.estimatedBytesFreed += report.marketplaceSyncLogsDeleted * 350;
+
+  // Only terminal push events (done/dead) are prunable — queued/in-flight stay.
+  report.marketplaceEventsDeleted = await db.marketplaceEvents
+    .where('createdAt')
+    .below(mpCutoff)
+    .and(event => event.status === 'done' || event.status === 'dead')
+    .delete();
+  report.estimatedBytesFreed += report.marketplaceEventsDeleted * 400;
+
+  report.webhookEventsDeleted = await db.webhookEvents.where('seenAt').below(mpCutoff).delete();
+  report.estimatedBytesFreed += report.webhookEventsDeleted * 150;
 
   // 6. Log cleanup action
   await logAction('SYSTEM_CLEANUP', `Freed ~${(report.estimatedBytesFreed / 1024).toFixed(1)}KB. Audit:${report.auditLogsDeleted} Move:${report.inventoryMovementsDeleted} Tasks:${report.oldCompletedTasksDeleted} QC:${report.qcHoldsDeleted} Cache:${report.cacheEntriesCleared} MP:${report.marketplaceSyncLogsDeleted}/${report.marketplaceEventsDeleted}/${report.webhookEventsDeleted}`, 'SYSTEM');
@@ -230,8 +199,8 @@ export async function getStorageUsage(): Promise<{ usedMB: number; totalMB: numb
 }
 
 /**
- * v1.5 — boot-time retention sweep. Called once from main.tsx before render;
- * 24 h-gated via autoCleanupCheck so frequent reloads cost one count() query.
+ * v1.5 — boot-time retention sweep. Called from main.tsx during startup;
+ * the stored timestamp check skips table work when a sweep ran within 24 hours.
  * Never throws: a failing sweep must not block app startup.
  */
 export async function bootMaintenanceSweep(): Promise<void> {

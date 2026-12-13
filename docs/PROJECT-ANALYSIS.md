@@ -143,3 +143,16 @@ Cloud Monitor now scopes its ledger and outbox queries to the selected tenant an
 warehouse, reports query/action failures with a retry path, and displays `n/a`
 when cloud metrics are unavailable instead of presenting missing telemetry as
 zero or showing the database as unconditionally healthy.
+
+### Follow-up review (2026-12-14)
+
+- The boot-time retention sweep now deletes expired IndexedDB rows through
+  indexed Dexie collections rather than materializing every matching row in
+  memory. Terminal marketplace events are pruned while queued/in-flight events
+  and active QC holds remain intact.
+- Docker builds no longer embed a project URL or publishable key as defaults;
+  cloud credentials must be provided explicitly through build configuration.
+- The architecture snapshot and deployment runbook name different Supabase
+  project references. Confirm the target in the Supabase dashboard before
+  linking the CLI, deploying functions, or applying migrations; see
+  `docs/SUPABASE-ACCESS-AND-CREDENTIALS.md`.
