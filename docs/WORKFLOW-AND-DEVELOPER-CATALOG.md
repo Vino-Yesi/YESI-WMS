@@ -8,13 +8,13 @@
 
 | Phase | Domain | Status | Key Deliverables & Files |
 | :--- | :--- | :---: | :--- |
-| **Phase 1** | **12-Domain Relational Core & RLS** | Completed | `53` PostgreSQL `wms_*` tables across 12 domains (`supabase/migrations/001..008`), 29 `wms_*` RPCs, 122 indexes, `0` tables without RLS, `0` `SECURITY DEFINER` RPCs without pinned `search_path`. |
-| **Phase 2** | **Zero-Secret Config & Session Security** | Completed | Strict runtime validator (`src/lib/config.ts`), client secret leak blocker (`scripts/security-check.mjs`), non-extractable Web Crypto `AES-256-GCM` session envelope (`src/lib/security.ts`), `PBKDF2-SHA256` offline auth + `pgcrypto` cloud auth (`src/lib/auth.tsx`), progressive brute-force lockout (5 attempts, then 5→60 min exponential), and warehouse-scoped RBAC (`DXB-FC1`, `SHJ-HUB2`). |
-| **Phase 3** | **Atomic 8-Stage Fulfillment Lifecycle** | Completed | Transactional Dexie + PostgreSQL RPC engine (`src/lib/lifecycle.ts`, `src/lib/allocation.ts`) spanning **Inbound GRN → QC Hold/Release → Directed Putaway → All-or-Nothing FEFO Allocation → Pick → Pack → Carrier Dispatch → Returns/RMA**, backed by immutable double-entry stock ledger entries. |
-| **Phase 4** | **Hybrid Outbox Sync & Conflict Resolution** | Completed | Idempotent outbox queue (`src/lib/supabaseSync.ts`) with payload schema validation, exponential backoff + jitter, Dead-Letter Queue (DLQ) retry/inspection, stage-monotonic conflict resolution, and throttled Realtime sync. |
-| **Phase 5** | **Cross-Origin Iframe & Floor Performance Hardening** | Completed | Non-throwing storage adapter (`src/lib/safeStorage.ts`) preventing `DOMException: SecurityError` crashes in cross-origin preview iframes / Safari ITP / kiosk modes; isolated `<LiveClock />` and `useRef` inactivity tracking eliminating 1 Hz / pointer-event TopBar & AuthContext re-renders; windowed virtualization (`InventoryHub.tsx`) and parallel indexed queries (`Dashboard.tsx`). |
+| **Phase 1** | **12-Domain Relational Core & RLS** | Completed | `53` PostgreSQL `wms_*` tables across 12 domains (`WMS-BACK/supabase/migrations/001..008`), 29 `wms_*` RPCs, 122 indexes, `0` tables without RLS, `0` `SECURITY DEFINER` RPCs without pinned `search_path`. |
+| **Phase 2** | **Zero-Secret Config & Session Security** | Completed | Strict runtime validator (`WMS-FRONT/src/lib/config.ts`), client secret leak blocker (`scripts/security-check.mjs`), non-extractable Web Crypto `AES-256-GCM` session envelope (`WMS-FRONT/src/lib/security.ts`), `PBKDF2-SHA256` offline auth + `pgcrypto` cloud auth (`WMS-FRONT/src/lib/auth.tsx`), progressive brute-force lockout (5 attempts, then 5→60 min exponential), and warehouse-scoped RBAC (`DXB-FC1`, `SHJ-HUB2`). |
+| **Phase 3** | **Atomic 8-Stage Fulfillment Lifecycle** | Completed | Transactional Dexie + PostgreSQL RPC engine (`WMS-FRONT/src/lib/lifecycle.ts`, `WMS-FRONT/src/lib/allocation.ts`) spanning **Inbound GRN → QC Hold/Release → Directed Putaway → All-or-Nothing FEFO Allocation → Pick → Pack → Carrier Dispatch → Returns/RMA**, backed by immutable double-entry stock ledger entries. |
+| **Phase 4** | **Hybrid Outbox Sync & Conflict Resolution** | Completed | Idempotent outbox queue (`WMS-FRONT/src/lib/supabaseSync.ts`) with payload schema validation, exponential backoff + jitter, Dead-Letter Queue (DLQ) retry/inspection, stage-monotonic conflict resolution, and throttled Realtime sync. |
+| **Phase 5** | **Cross-Origin Iframe & Floor Performance Hardening** | Completed | Non-throwing storage adapter (`WMS-FRONT/src/lib/safeStorage.ts`) preventing `DOMException: SecurityError` crashes in cross-origin preview iframes / Safari ITP / kiosk modes; isolated `<LiveClock />` and `useRef` inactivity tracking eliminating 1 Hz / pointer-event TopBar & AuthContext re-renders; windowed virtualization (`InventoryHub.tsx`) and parallel indexed queries (`Dashboard.tsx`). |
 | **Phase 6** | **CI/CD, Multi-Platform Build & Observability** | Completed | GitHub Actions secret/lint/unit/dual-mode build pipeline (`.github/workflows/ci-cd.yml`), Supabase Edge Function `wms-api` (health, Prometheus metrics, webhook inbox, outbox flush), Docker + Nginx + Prometheus + Grafana stack, PWA offline service worker, and Tauri v2 desktop/mobile build targets. |
-| **Phase 7** | **Dimensional Stock Granularity, Cloud Idempotency & Zero-Default-Credential First Run** | Completed | `supabase/migrations/20261114180000_008_*.sql`: `wms_inventory_balances` becomes dimensional (bin × lot × status × serial, unique key, generated `available_qty`, optimistic `version`); append-only ledger guard; leased `wms_event_outbox` with retry + DLQ; `wms_command_idempotency` / `wms_execute_command`; bootstrap, rotation and telemetry RPCs; `wms_authenticate_user_v2` (hashed 8 h sessions, `must_change_password`). Edge: `src/lib/stockBalances.ts` (single stock mutator), `src/lib/spreadsheet.ts` (hardened untrusted-upload boundary), Dexie v10, gateway v3.0.0 with strict CORS allowlist, token-gated metrics, HMAC webhooks, real leased outbox delivery and SSRF guard on webhook targets. |
+| **Phase 7** | **Dimensional Stock Granularity, Cloud Idempotency & Zero-Default-Credential First Run** | Completed | `WMS-BACK/supabase/migrations/20261114180000_008_*.sql`: `wms_inventory_balances` becomes dimensional (bin × lot × status × serial, unique key, generated `available_qty`, optimistic `version`); append-only ledger guard; leased `wms_event_outbox` with retry + DLQ; `wms_command_idempotency` / `wms_execute_command`; bootstrap, rotation and telemetry RPCs; `wms_authenticate_user_v2` (hashed 8 h sessions, `must_change_password`). Edge: `WMS-FRONT/src/lib/stockBalances.ts` (single stock mutator), `WMS-FRONT/src/lib/spreadsheet.ts` (hardened untrusted-upload boundary), Dexie v10, gateway v3.0.0 with strict CORS allowlist, token-gated metrics, HMAC webhooks, real leased outbox delivery and SSRF guard on webhook targets. |
 
 ---
 
@@ -37,10 +37,10 @@
 
 | Stage | Route(s) | Required RBAC Permission | Core Engine / RPC | Operational Workflow & Invariants |
 | :--- | :--- | :--- | :--- | :--- |
-| **1. Dock & Inbound Receiving** | `/dock`, `/inbound` | `dock.view`, `inbound.execute` | `receiveInboundTransactional` / `wms_receive_inbound_grn` | Schedule ASN/trailer at dock, scan supplier SKU/PO or upload an Excel manifest (parsed only through `src/lib/spreadsheet.ts`), record GRN receipt into `receivingBin` (default `RECV-DOCK-01`) with a **mandatory lot number** and ISO `expiryDate`, log immutable ledger deltas, and auto-route to a `QUARANTINE` hold dimension (failed/pending QC) or the putaway queue. A GRN never inflates sellable stock: units only become allocatable after putaway. |
+| **1. Dock & Inbound Receiving** | `/dock`, `/inbound` | `dock.view`, `inbound.execute` | `receiveInboundTransactional` / `wms_receive_inbound_grn` | Schedule ASN/trailer at dock, scan supplier SKU/PO or upload an Excel manifest (parsed only through `WMS-FRONT/src/lib/spreadsheet.ts`), record GRN receipt into `receivingBin` (default `RECV-DOCK-01`) with a **mandatory lot number** and ISO `expiryDate`, log immutable ledger deltas, and auto-route to a `QUARANTINE` hold dimension (failed/pending QC) or the putaway queue. A GRN never inflates sellable stock: units only become allocatable after putaway. |
 | **2. Quality Control (QC)** | `/qc` | `qc.inspect`, `qc.release` *(Supervisor/Admin)* | `createQcHoldTransactional` + `dispositionQcHoldTransactional` / `wms_release_qc_hold` | Flagged or defective lots enter a `QCHold` **and** a real `QUARANTINE` dimension at the named bin (default `QC-HOLD-AREA`), so blocked units are counted and physically visible while remaining unallocatable. Only roles holding `qc.release` (supervisor/admin) can **Release** (moves the units to a `HOLD` dimension and queues a directed putaway task) or **Scrap** (decrements the quarantine dimension and closes the hold as `rejected`). |
 | **3. Directed Putaway** | `/putaway` | `putaway.execute` | `completePutawayTransactional` / `wms_complete_putaway_task` | Scores optimal destination bin (`PHONE-A-01`, `WEAR-B-01`, `AUDIO-C-01`) by SKU velocity, category, and zone capacity. Blocks putaway unless QC is `passed`/`released` (`QC_CHECKPOINT_BLOCKED`), accepts a scanned destination bin and rejects a mismatch (`PUTAWAY_SCAN_MISMATCH`), transfers the dimension from the staging bin to the active bin, and releases any staging `HOLD`. |
-| **4. All-or-Nothing FEFO Allocation** | `/pick-pack`, `/batch-pick`, `/ozon-sheets` | `outbound.execute` | `allocateOrder` (`src/lib/allocation.ts`) → `planFefoAllocation` + `commitAllocationPlan` / `wms_allocate_order_fefo` | Sorts candidate dimensions by earliest `expiryDate` (`FEFO`), then `fefo_priority`, then pick sequence, then deepest bin — identical ordering in TypeScript and SQL. Enforces **all-or-nothing** reservation: if any SKU line is short, zero partial reservations leak and an `ALLOCATION_CONFLICT` is audited. The hold against a dimension is `max(reserved_qty, active local promises)` — never their sum, which would double-count the same promise. |
+| **4. All-or-Nothing FEFO Allocation** | `/pick-pack`, `/batch-pick`, `/ozon-sheets` | `outbound.execute` | `allocateOrder` (`WMS-FRONT/src/lib/allocation.ts`) → `planFefoAllocation` + `commitAllocationPlan` / `wms_allocate_order_fefo` | Sorts candidate dimensions by earliest `expiryDate` (`FEFO`), then `fefo_priority`, then pick sequence, then deepest bin — identical ordering in TypeScript and SQL. Enforces **all-or-nothing** reservation: if any SKU line is short, zero partial reservations leak and an `ALLOCATION_CONFLICT` is audited. The hold against a dimension is `max(reserved_qty, active local promises)` — never their sum, which would double-count the same promise. |
 | **5. Wave, Batch & Instant Pick** | `/daily`, `/batch-pick`, `/pick-pack` | `daily.execute`, `outbound.execute` | `routeOptimizer` (`compute.worker.ts`) | Nearest-neighbor + 2-Opt **Quantum Route** pathing across warehouse zones; supports single-order, batch, zone, and 5-step Daily Instant Wave fulfillment. |
 | **6. Pack & Barcode/Weight Audit** | `/pick-pack`, `/auditor` | `outbound.pack` | `confirmPickAndPackTransactional` / `verifyPickScan` | Carton recommendation (`BoxSize`), scan-by-scan verification (`VALID`, `PARTIAL`, `QTY_EXCEEDED`, `UNKNOWN_ORDER`), transitions order `Picking → Packed`, consumes units from the **exact** reserved dimension, and awards operator XP. Scans resolve serial → barcode/RFID → SKU → lot, duplicate scans are rejected, and a wrong-bin scan hard-fails with `PICK_SCAN_MISMATCH`. |
 | **7. Carrier Dispatch & POD** | `/shipping`, `/posting` | `outbound.ship` | `dispatchShipmentTransactional` / `wms_dispatch_order` | Accepts the carrier and tracking number supplied by the operator (the system does **not** fabricate tracking numbers or simulate carrier events), prints the `ShippingLabel`, ships units from the bins already picked for the order — re-allocating by strict FEFO only for anything unpicked — writes `outbound` ledger deltas, closes reservations as `picked`, marks the order `Shipped` with a real `shippedAt`, and captures photo/video Proof-of-Dispatch (`PostingTracker`). Tracking reports only what we know: `dispatched` / `awaiting_dispatch` / `returned`, the carrier, and the last bin. |
@@ -90,7 +90,7 @@
 
 ## Part III — Performance & Reliability Architecture
 
-1. **Sandboxed Storage Resilience (`src/lib/safeStorage.ts`)**:
+1. **Sandboxed Storage Resilience (`WMS-FRONT/src/lib/safeStorage.ts`)**:
    - Wraps `localStorage`, `sessionStorage`, `matchMedia`, and `crypto.randomUUID` with non-throwing adapters + in-memory mirrors. Prevents `DOMException: SecurityError` crashes in cross-origin preview iframes, Safari ITP, private browsing, and quota-full warehouse tablets.
 2. **Zero-Jank Render Isolation**:
    - `TopBar.tsx` isolates the 1-second clock inside `<LiveClock />` so notifications, XP popovers, and `SyncStatus` never re-render on clock ticks.
@@ -99,7 +99,7 @@
 3. **High-Density Floor Virtualization & Parallel Queries**:
    - `InventoryHub.tsx` uses windowed viewport slicing (`ROW_HEIGHT = 44px` + overscan) to sustain 60 FPS with 10,000+ SKUs.
    - `Dashboard.tsx` executes 9 parallel indexed Dexie count/limit queries via `Promise.all`.
-   - Heavy TSP 2-Opt route optimization and 7-day demand forecasting run off the main thread in `src/workers/compute.worker.ts`.
+   - Heavy TSP 2-Opt route optimization and 7-day demand forecasting run off the main thread in `WMS-FRONT/src/workers/compute.worker.ts`.
 4. **Vendor Chunk Splitting (`vite.config.ts`)**:
    - Splits `vendor-pdf`, `vendor-scanner`, `vendor-supabase`, `vendor-ui`, and `vendor-react` (with `resolve.dedupe` for React 19 / React Router 7) while lazy-loading all 29 route pages.
 
@@ -135,7 +135,7 @@ npm install --legacy-peer-deps
 npm run dev -- --host 0.0.0.0 --port 3000
 ```
 - **There are no default credentials, and none are seeded.** On an empty database the login screen switches to **Bootstrap first admin** (`requiresBootstrap()` → `bootstrapInitialAdmin()` offline; `wms_get_bootstrap_status` → `wms_bootstrap_first_admin` in cloud mode). The chosen password is validated by `wms_validate_password_strength` — ≥10 and ≤128 characters, at least 3 of 4 character classes, not equal to the username, not a common password — and every seeded account is flagged `mustChangePassword`, which the login flow forces through `rotate_password` before the app opens.
-- **Optional demo dataset**: set `VITE_WMS_ENABLE_DEMO_SEED=true` to seed the sample Ozon wave (SKUs, dimensional balances, orders) plus four throwaway accounts for local evaluation only. A production `vite build` never seeds it, and the flag is off by default in `.env.example`. The credentials are deliberately **not documented here** — read them from `seedDemoWaveData()` / `seedDatabase()` in `src/lib/db.ts` on a build where you turned the flag on, and never enable the flag on a warehouse that touches real stock.
+- **Optional demo dataset**: set `VITE_WMS_ENABLE_DEMO_SEED=true` to seed the sample Ozon wave (SKUs, dimensional balances, orders) plus four throwaway accounts for local evaluation only. A production `vite build` never seeds it, and the flag is off by default in `.env.example`. The credentials are deliberately **not documented here** — read them from `seedDemoWaveData()` / `seedDatabase()` in `WMS-FRONT/src/lib/db.ts` on a build where you turned the flag on, and never enable the flag on a warehouse that touches real stock.
 
 #### Mode B — Hybrid Cloud-Connected Mode (Supabase PostgreSQL + Edge + Realtime)
 1. Copy `.env.example` to `.env` (gitignored):
@@ -151,7 +151,7 @@ npm run dev -- --host 0.0.0.0 --port 3000
    VITE_WMS_ENABLE_DEMO_SEED=
    ```
    Omitting `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` (or setting them invalid) boots the app in Offline-Edge mode: every lifecycle write stays in IndexedDB and queues in the transactional outbox until a cloud scope exists. See `docs/ARCHITECTURE-AND-OPERATIONS.md` for the full variable list.
-   > **Security Rule**: Never place `SUPABASE_SERVICE_ROLE_KEY` or `sb_secret_*` keys in `.env` or any `VITE_*` variable. Both `src/lib/config.ts` (at runtime) and `scripts/security-check.mjs` (at build/CI time) actively block privileged keys.
+   > **Security Rule**: Never place `SUPABASE_SERVICE_ROLE_KEY` or `sb_secret_*` keys in `.env` or any `VITE_*` variable. Both `WMS-FRONT/src/lib/config.ts` (at runtime) and `scripts/security-check.mjs` (at build/CI time) actively block privileged keys.
 
 ---
 
@@ -163,14 +163,14 @@ Run all five verification gates before opening or updating any pull request:
 # 1. Secret & Credential Leak Gate (scans all git-tracked files)
 npm run check:security
 
-# 2. Unit & Invariant Suite (Vitest + fake-indexeddb + happy-dom — 101 tests / 5 files)
+# 2. Unit & Invariant Suite (Vitest + fake-indexeddb + happy-dom)
 #    wms-schema-and-bootstrap (8) · wms-core (14) · wms-stock-engine (37)
 #    wms-lifecycle (29) · wms-spreadsheet-boundary (13)
 npm test
 
 # 3. Static Analysis (ESLint 9 + TypeScript-ESLint — must report 0 errors;
 #    pre-existing warnings in untouched utility pages are tolerated, but any file
-#    you edit must be lint-clean: npx eslint src/lib/<file>.ts src/pages/<Page>.tsx)
+#    you edit must be lint-clean: npx eslint WMS-FRONT/src/lib/<file>.ts WMS-FRONT/src/pages/<Page>.tsx)
 npm run lint
 
 # 4. Production Typecheck + Bundle + PWA Build (Cloud + Offline-Edge verification)
@@ -182,7 +182,7 @@ npm run preview -- --host 0.0.0.0 --port 3000
 ```
 
 `vite.config.ts` carries an explicit `test` block that restricts Vitest to
-`src/__tests__`, so the Playwright specs under `e2e/` are never collected by
+`WMS-FRONT/src/__tests__`, so the Playwright specs under `WMS-FRONT/e2e/` are never collected by
 `npm test`. Run them separately:
 
 ```bash
@@ -234,7 +234,7 @@ where the next real secret would appear.
 
 The two entries currently in `.gitleaksignore` were accepted on 2026-11-15: the
 Supabase **publishable** (anon) key committed in `70405ba` at `.env.example:3` and
-`src/lib/supabase.ts:4`. A publishable key ships inside every browser bundle and
+`WMS-FRONT/src/lib/supabase.ts:4`. A publishable key ships inside every browser bundle and
 grants nothing beyond what RLS allows — it was never a secret — and both lines are
 gone from the current tree (`.env.example` ships empty values; `supabase.ts` has no
 hard-coded fallback and drops into Offline-Edge mode without one). Rotating it in
@@ -247,7 +247,7 @@ the Supabase dashboard is still recommended if you want the historical value dea
 When provisioning a new Supabase environment or promoting schema changes:
 
 1. **Apply SQL Migrations in Order**:
-   Apply the nine migrations under `supabase/migrations/` sequentially (`20261114134627_001_core_master_location_domains.sql` through `20261209120000_009_telegram_gateway_phone_auth.sql`) via the Supabase CLI or SQL Editor:
+   Apply the nine migrations under `WMS-BACK/supabase/migrations/` sequentially (`20261114134627_001_core_master_location_domains.sql` through `20261209120000_009_telegram_gateway_phone_auth.sql`) via the Supabase CLI or SQL Editor:
    ```bash
    npx supabase link --project-ref <your-project-ref>
    npx supabase db push
@@ -333,7 +333,7 @@ docker compose up -d --build
 - **Windows Desktop (Tauri v2)**:
   ```bash
   npm run tauri:build
-  # Artifacts generated in src-tauri/target/release/bundle/{msi,nsis}/
+  # Artifacts generated in WMS-APP/src-tauri/target/release/bundle/{msi,nsis}/
   ```
 - **iOS / Android Floor Scanners (Installable PWA)**:
   - Deploy over HTTPS.

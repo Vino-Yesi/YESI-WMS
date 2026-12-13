@@ -80,7 +80,7 @@ cp .env.example .env
 | `VITE_WMS_ENABLE_DEMO_SEED` | `true` seeds the sample wave + throwaway logins | yes (keep empty/`false`) |
 
 Never put `SUPABASE_SERVICE_ROLE_KEY`, `WMS_METRICS_TOKEN` or `WMS_WEBHOOK_SECRET`
-in `.env`: `src/lib/config.ts` rejects privileged keys at runtime and
+in `.env`: `WMS-FRONT/src/lib/config.ts` rejects privileged keys at runtime and
 `scripts/security-check.mjs` fails the build/CI if one is committed.
 
 ### 1.4 First run in the browser
@@ -99,7 +99,7 @@ in `.env`: `src/lib/config.ts` rejects privileged keys at runtime and
 ```bash
 npm run check:security        # 1. secret/credential leak gate over tracked files
 npx tsc -b --pretty false     # 2. typecheck (also part of npm run build)
-npm test                      # 3. vitest: 101 tests / 5 files (src/__tests__)
+npm test                      # 3. unit suite under WMS-FRONT/src/__tests__
 npx eslint .                  # 4. must report 0 errors (warnings tolerated)
 npm run build                 # 5. security gate + typecheck + prod bundle + PWA
 npm run preview -- --host 0.0.0.0 --port 3000   # smoke the built bundle
@@ -112,8 +112,8 @@ npx playwright install --with-deps chromium
 npm run test:e2e              # boots dist/ via preview and drives first-run → routes
 ```
 
-`npm test` never collects `e2e/` (the `test` block in `vite.config.ts` restricts
-Vitest to `src/__tests__`); the reverse is also true.
+`npm test` never collects `WMS-FRONT/e2e/` (the `test` block in `vite.config.ts` restricts
+Vitest to `WMS-FRONT/src/__tests__`); the reverse is also true.
 
 ### 1.6 Cloud-connected development
 
@@ -152,7 +152,7 @@ key is public by design, the service-role key never enters the bundle at all.
   (`sw.js` + Workbox runtime, precache of the app shell), manifest and icons.
 - `_headers` and `_redirects` — the security header set (CSP, `X-Frame-Options`,
   `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS) and the SPA fallback,
-  copied from `public/`. These are what make a drop-file deploy as hardened as the
+  copied from `WMS-FRONT/public/`. These are what make a drop-file deploy as hardened as the
   nginx config; keep them in sync with `ops/nginx.conf`.
 
 ### 2.4 Container image
@@ -245,7 +245,7 @@ Vercel/Cloudflare git integrations: same build command, publish `dist`, add a
 ### 3.4 Path D — desktop & floor devices
 
 ```bash
-npm run tauri:build     # Windows .msi/.nsis in src-tauri/target/release/bundle/
+npm run tauri:build     # Windows .msi/.nsis in WMS-APP/src-tauri/target/release/bundle/
 ```
 
 Floor scanners: install the PWA over HTTPS (iOS: Share → Add to Home Screen;
@@ -325,7 +325,7 @@ show real numbers (they never fabricate fallbacks).
 ## 4. Secure file-drop **into** the app (spreadsheet ingestion)
 
 Dropping supplier/marketplace workbooks into the UI is supported and contained by
-`src/lib/spreadsheet.ts` — the single choke point for untrusted spreadsheet data:
+`WMS-FRONT/src/lib/spreadsheet.ts` — the single choke point for untrusted spreadsheet data:
 
 1. Size and type are checked **before** parsing: 12 MiB cap, extension allowlist
    (`.xlsx .xlsm .xls .xlsb .csv .txt`).

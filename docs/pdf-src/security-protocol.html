@@ -85,7 +85,7 @@
   <div class="meta">
     <b>Audience</b> — developers, platform administrators, DevOps, security reviewers<br>
     <b>Companion document</b> — YESI-WMS Workflow Catalog (docs/YESI-WMS-Workflow-Catalog.pdf)<br>
-    <b>Source of truth</b> — src/lib/{security,safeStorage,config,marketplace/*}.ts, supabase/migrations/*, supabase/functions/wms-api, ops/nginx.conf, scripts/{security-check.mjs,gitleaks-ci.sh}, .github/workflows/*<br>
+    <b>Source of truth</b> — WMS-FRONT/src/lib/{security,safeStorage,config,marketplace/*}.ts, WMS-BACK/supabase/migrations/*, WMS-BACK/supabase/functions/wms-api, ops/nginx.conf, scripts/{security-check.mjs,gitleaks-ci.sh}, .github/workflows/*<br>
     <b>Generated</b> — <span id="gen-date"></span> · docs:pdf pipeline (scripts/generate_pdfs.mjs)
   </div>
 </div>
@@ -143,7 +143,7 @@ with implementation pointers and operating procedures.</p>
 <h3>2.1 Password hashing &amp; verification</h3>
 <table>
   <tr><th style="width:40mm;">Control</th><th>Implementation</th></tr>
-  <tr><td><b>Local password hashing</b></td><td><code>hashPasswordLocal()</code> — PBKDF2-SHA256, <b>120,000 iterations</b>, 16-byte random salt, format <code>pbkdf2_sha256$&lt;iter&gt;$&lt;salt&gt;$&lt;digest&gt;</code> (src/lib/security.ts).</td></tr>
+  <tr><td><b>Local password hashing</b></td><td><code>hashPasswordLocal()</code> — PBKDF2-SHA256, <b>120,000 iterations</b>, 16-byte random salt, format <code>pbkdf2_sha256$&lt;iter&gt;$&lt;salt&gt;$&lt;digest&gt;</code> (WMS-FRONT/src/lib/security.ts).</td></tr>
   <tr><td><b>Constant-time verify</b></td><td><code>verifyPasswordLocal()</code> — XOR-diff comparison, rejects unhashed/plaintext stored secrets outright; minimum 10,000 iterations enforced on stored records.</td></tr>
   <tr><td><b>Cloud user hashing</b></td><td>Server-side bcrypt via <code>pgcrypto</code> in <code>core</code> users; clients never see hashes.</td></tr>
   <tr><td><b>Secure-context requirement</b></td><td><code>assertSecureCrypto()</code> fails loudly when Web Crypto is missing (plain-HTTP origin) instead of silently weakening — boot banner names the fix.</td></tr>
@@ -152,7 +152,7 @@ with implementation pointers and operating procedures.</p>
 <h3>2.2 Session envelope (zero plaintext session data)</h3>
 <ul>
   <li>AES-<b>GCM-256</b> key generated as a <b>non-extractable</b> <code>CryptoKey</code> (raw key bytes cannot be exported even by page JS) and persisted in a dedicated IndexedDB keystore <code>yesi_wms_keystore_v1</code>.</li>
-  <li>Sessions serialized to <code>aes256gcm.&lt;iv-b64&gt;.&lt;ciphertext-b64&gt;</code> and held in <code>sessionStorage</code> ciphertext only — <b>nothing sensitive in localStorage</b>; memory fallback keeps sandboxed-iframe kiosks working (src/lib/safeStorage.ts).</li>
+  <li>Sessions serialized to <code>aes256gcm.&lt;iv-b64&gt;.&lt;ciphertext-b64&gt;</code> and held in <code>sessionStorage</code> ciphertext only — <b>nothing sensitive in localStorage</b>; memory fallback keeps sandboxed-iframe kiosks working (WMS-FRONT/src/lib/safeStorage.ts).</li>
   <li>Cloud sessions: <code>wms_authenticate_user_v2</code> issues an <b>8-hour hashed session token</b>, binds the session to the device, writes <code>LOGIN_SUCCESS</code> audit, and reports <code>must_change_password</code>.</li>
 </ul>
 
@@ -170,7 +170,7 @@ audited event; treat its audit row as the birth certificate of the tenant.</div>
 
 <!-- ═══════════ 3. RBAC ═══════════ -->
 <h2 class="sec"><span class="n">3</span>RBAC, Route Guards &amp; Warehouse Scoping</h2>
-<h3>3.1 Role × permission model (src/lib/security.ts)</h3>
+<h3>3.1 Role × permission model (WMS-FRONT/src/lib/security.ts)</h3>
 <table>
   <tr><th style="width:22mm;">Role</th><th style="width:46mm;">Matrix</th><th>Representative capabilities</th></tr>
   <tr><td><b>admin</b></td><td><code>*</code> (all permissions)</td><td>Users &amp; RBAC, vault, integrations, settings, audit</td></tr>
@@ -198,7 +198,7 @@ audited event; treat its audit row as the birth certificate of the tenant.</div>
 <h2 class="sec"><span class="n">4</span>Tenancy Isolation Model</h2>
 <table>
   <tr><th style="width:44mm;">Control</th><th>Mechanism</th></tr>
-  <tr><td><b>Row stamping</b></td><td>Every operational row (balances, orders, movements, reservations, outbox events, marketplace rows) carries <code>tenantCode</code> + <code>warehouseCode</code>, normalized via <code>SAFE_CODE_REGEX</code> from validated runtime config (src/lib/config.ts).</td></tr>
+  <tr><td><b>Row stamping</b></td><td>Every operational row (balances, orders, movements, reservations, outbox events, marketplace rows) carries <code>tenantCode</code> + <code>warehouseCode</code>, normalized via <code>SAFE_CODE_REGEX</code> from validated runtime config (WMS-FRONT/src/lib/config.ts).</td></tr>
   <tr><td><b>Compound indexes</b></td><td>Dexie v10/v11 compound indexes (<code>[tenantCode+warehouseCode+…]</code>) make cross-tenant reads structurally awkward and slow paths impossible.</td></tr>
   <tr><td><b>Cloud RLS</b></td><td>Postgres RLS policies on all 53 tables key off the same two columns (migration 004/007 series: strict tenant+warehouse enforcement on core RPCs).</td></tr>
   <tr><td><b>Malformed-value policy</b></td><td>Bad tenant/warehouse env values are <b>normalized and surfaced on the login screen</b>, never silently ignored.</td></tr>
@@ -234,7 +234,7 @@ audited event; treat its audit row as the birth certificate of the tenant.</div>
 "one replayed command", never "double inventory".</p>
 
 <!-- ═══════════ 6. EDGE GATEWAY ═══════════ -->
-<h2 class="sec"><span class="n">6</span>Edge Gateway Hardening (<code>supabase/functions/wms-api</code>)</h2>
+<h2 class="sec"><span class="n">6</span>Edge Gateway Hardening (<code>WMS-BACK/supabase/functions/wms-api</code>)</h2>
 <table>
   <tr><th style="width:34mm;">Surface</th><th>Control</th></tr>
   <tr><td><b>CORS / origin</b></td><td>Origin allowlist from <code>WMS_ALLOWED_ORIGINS</code>; <b>unset ⇒ all browser origins rejected</b> (server-to-server still allowed). Fail-closed by default.</td></tr>
@@ -249,7 +249,7 @@ audited event; treat its audit row as the birth certificate of the tenant.</div>
 <!-- ═══════════ 7. VAULT ═══════════ -->
 <h2 class="sec"><span class="n">7</span>Marketplace Credential Vault — AES-GCM-256 at Rest</h2>
 <p>Vendor secrets (Ozon Api-Key, WB token, Yandex OAuth tokens/client secrets) are the highest-value targets in the
-integration layer. The vault (src/lib/marketplace/vault.ts) is built so plaintext credentials exist <b>only in memory,
+integration layer. The vault (WMS-FRONT/src/lib/marketplace/vault.ts) is built so plaintext credentials exist <b>only in memory,
 for the duration of a single API call</b>.</p>
 
 <div class="grid2">
@@ -273,7 +273,7 @@ for the duration of a single API call</b>.</p>
 
 <!-- ═══════════ 8. OAUTH ═══════════ -->
 <h2 class="sec"><span class="n">8</span>Marketplace OAuth 2.0 + PKCE &amp; API Gateway Controls</h2>
-<h3>8.1 Yandex OAuth implementation (src/lib/marketplace/oauth.ts)</h3>
+<h3>8.1 Yandex OAuth implementation (WMS-FRONT/src/lib/marketplace/oauth.ts)</h3>
 <table>
   <tr><th style="width:44mm;">Control</th><th>Implementation</th></tr>
   <tr><td><b>PKCE (RFC 7636)</b></td><td>32-byte <code>code_verifier</code> (43-char base64url) per flow; <code>code_challenge_method=S256</code>. Intercepted codes are unusable without the vault-held verifier.</td></tr>
@@ -284,7 +284,7 @@ for the duration of a single API call</b>.</p>
   <tr><td><b>Static-key vendors</b></td><td>Ozon (<code>Client-Id</code> + <code>Api-Key</code>) and WB (raw token in <code>Authorization</code>) skip OAuth but live under identical vault controls.</td></tr>
 </table>
 
-<h3>8.2 Outbound gateway controls (src/lib/marketplace/httpClient.ts)</h3>
+<h3>8.2 Outbound gateway controls (WMS-FRONT/src/lib/marketplace/httpClient.ts)</h3>
 <table>
   <tr><th style="width:40mm;">Control</th><th>Behavior</th></tr>
   <tr><td><b>HTTPS + SSRF guard</b></td><td><code>assertHttpsUrl()</code> — plain http refused; localhost/.local/10.x/192.168.x/172.16–31.x/0.0.0.0 rejected (<code>MARKETPLACE_SSRF_BLOCKED</code>).</td></tr>
@@ -297,7 +297,7 @@ for the duration of a single API call</b>.</p>
 </table>
 
 <!-- ═══════════ 9. WEBHOOKS ═══════════ -->
-<h2 class="sec"><span class="n">9</span>Inbound Webhook Verification (src/lib/marketplace/webhook.ts)</h2>
+<h2 class="sec"><span class="n">9</span>Inbound Webhook Verification (WMS-FRONT/src/lib/marketplace/webhook.ts)</h2>
 <ol>
   <li><b>Signature</b> — HMAC-SHA256 over <code>&lt;timestamp&gt;.&lt;rawBody&gt;</code> presented as <code>x-yesi-signature: sha256=&lt;hex&gt;</code>; compared with a <b>constant-time</b> comparator (no timing oracle).</li>
   <li><b>Freshness</b> — <code>x-yesi-timestamp</code> within ±300 s; stale = replay attempt, rejected (<code>stale_timestamp</code>).</li>
@@ -324,8 +324,8 @@ their own headers repeat the full security set on purpose (<code>/sw.js</code>, 
 
 <h3>10.2 Runtime storage &amp; ingestion boundaries</h3>
 <ul>
-  <li><b>safeStorage (src/lib/safeStorage.ts)</b> — non-throwing localStorage/sessionStorage wrappers with in-memory fallback; auth envelopes and preferences never crash the render tree in sandboxed iframes or quota-exhausted kiosks.</li>
-  <li><b>Spreadsheet boundary (src/lib/spreadsheet.ts)</b> — every untrusted upload passes size caps, type allowlists, prototype-pollution key stripping (<code>__proto__</code>/<code>constructor</code>/<code>prototype</code>) and primitive coercion before reaching business logic (13 dedicated boundary tests). This contains the documented <code>xlsx@0.18.5</code> advisories (CVE-2023-30533, CVE-2024-22363) — see §12 accepted risk.</li>
+  <li><b>safeStorage (WMS-FRONT/src/lib/safeStorage.ts)</b> — non-throwing localStorage/sessionStorage wrappers with in-memory fallback; auth envelopes and preferences never crash the render tree in sandboxed iframes or quota-exhausted kiosks.</li>
+  <li><b>Spreadsheet boundary (WMS-FRONT/src/lib/spreadsheet.ts)</b> — every untrusted upload passes size caps, type allowlists, prototype-pollution key stripping (<code>__proto__</code>/<code>constructor</code>/<code>prototype</code>) and primitive coercion before reaching business logic (13 dedicated boundary tests). This contains the documented <code>xlsx@0.18.5</code> advisories (CVE-2023-30533, CVE-2024-22363) — see §12 accepted risk.</li>
   <li><b>PWA scope</b> — service worker caches app shell only; runtime caching rules never store API responses with credentials.</li>
 </ul>
 
@@ -340,7 +340,7 @@ their own headers repeat the full security set on purpose (<code>/sw.js</code>, 
   <tr><td>Cloud DB connection strings</td><td>Supabase project settings / server env</td><td>client code</td></tr>
 </table>
 <ul>
-  <li><b>Runtime validator (src/lib/config.ts)</b> — refuses cloud init when the anon key is too short, non-HTTPS URL, or has service_role JWT claims / <code>sb_secret_</code> prefix; boots into Offline-Edge mode instead of connecting with bad config.</li>
+  <li><b>Runtime validator (WMS-FRONT/src/lib/config.ts)</b> — refuses cloud init when the anon key is too short, non-HTTPS URL, or has service_role JWT claims / <code>sb_secret_</code> prefix; boots into Offline-Edge mode instead of connecting with bad config.</li>
   <li><b>Security gate (scripts/security-check.mjs)</b> — scans all tracked files before every build; any embedded secret <b>blocks the build</b> (part of <code>npm run build</code> itself).</li>
   <li><b>gitleaks (scripts/gitleaks-ci.sh + .gitleaksignore)</b> — history-aware secret scanning in CI.</li>
   <li><b>.env.example</b> — documents every variable with zero real values; the marketplace section explicitly states credentials are entered only via the Hub UI.</li>
@@ -353,7 +353,7 @@ their own headers repeat the full security set on purpose (<code>/sw.js</code>, 
   <tr><td><b>ci-cd.yml</b></td><td>install → <code>check:security</code> (secret gate) → <code>tsc -b</code> → vitest suites → eslint → build</td><td>any failure blocks merge</td></tr>
   <tr><td><b>gitleaks-ci.sh</b></td><td>secret scan over history + working tree</td><td>finding blocks the pipeline</td></tr>
   <tr><td><b>release-dist.yml</b></td><td>tagged release artifacts built with the same gates (no ad-hoc builds)</td><td>gate failure stops release</td></tr>
-  <tr><td><b>e2e smoke</b></td><td>Playwright <code>e2e/smoke.spec.ts</code> against the built app (CI installs Chromium)</td><td>failure blocks merge</td></tr>
+  <tr><td><b>e2e smoke</b></td><td>Playwright <code>WMS-FRONT/e2e/smoke.spec.ts</code> against the built app (CI installs Chromium)</td><td>failure blocks merge</td></tr>
 </table>
 
 <h3>Accepted dependency risk (documented, contained)</h3>

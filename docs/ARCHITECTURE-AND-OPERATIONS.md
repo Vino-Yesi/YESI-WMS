@@ -32,7 +32,7 @@
 
 ## 2. Schema: the 12 domains
 
-Migrations are versioned in `supabase/migrations/` as `001`…`008` and recorded in `supabase_migrations.schema_migrations` (latest: `20261114180000`).
+Migrations are versioned in `WMS-BACK/supabase/migrations/` as `001`…`008` and recorded in `supabase_migrations.schema_migrations` (latest: `20261114180000`).
 
 1. **Core** — `wms_tenants`, `wms_companies`, `wms_warehouses`, `wms_roles`, `wms_users`, `wms_user_sessions`, `wms_configurations`. Multi-tenant, multi-warehouse (`DXB-FC1` Dubai Silicon Oasis, `SHJ-HUB2` Sharjah Hub); per-user `allowed_warehouses[]`.
 2. **Master** — `wms_uoms`, `wms_categories`, `wms_products`, `wms_skus`, `wms_barcodes`, `wms_suppliers`, `wms_customers`, `wms_carriers`, `wms_packaging_levels`. ABC/velocity class, `fefo_priority` (on `wms_skus`), dimensions, reorder points.
@@ -112,14 +112,14 @@ Secrets (set with `supabase secrets set`, never in `.env`): `WMS_ALLOWED_ORIGINS
 
 | Module | Role |
 |---|---|
-| `src/lib/db.ts` | Dexie **v10** schema. Adds `stockBalances`, `outboxEvents`, `telemetryEvents`; tenancy + dimension fields on the operational tables; bootstrap/rotation helpers (`requiresBootstrap`, `bootstrapInitialAdmin`, `rotateLocalPassword`, `validatePasswordStrength`); demo-seed gate (`DEMO_SEED_ENABLED`) |
-| `src/lib/stockBalances.ts` | The dimensional FEFO engine: `getStockScope`, `allocatableDimensions`, `planFefoAllocation`, `commitAllocationPlan`, `consumeReservationUnits`, `releaseReservationUnits`, `upsertDimension`, `transferDimension`, `verifyPickScan`, `refreshInventoryRollup`, `expireStaleReservations`. Every local mutation goes through it |
-| `src/lib/lifecycle.ts` | The 8 transactional steps (GRN → QC → putaway → allocate → pick → pack → dispatch → RMA), each inside one Dexie transaction with a deterministic idempotency key |
-| `src/lib/allocation.ts` | Offline all-or-nothing multi-bin FEFO allocation + scan-verified pick confirmation |
-| `src/lib/supabaseSync.ts` | Leased outbox drain under a Web Lock (`yesi-wms:outbox-drain`), cloud snapshot pull (`yesi-wms:cloud-pull`), telemetry batching, dead-letter retry/discard, `getSyncState`/`subscribeSyncState` |
-| `src/lib/spreadsheet.ts` | Hardened boundary for untrusted uploads (see *Accepted dependency risk*) |
-| `src/lib/auth.tsx` | Session handling plus `getBootstrapStatus`, `bootstrapFirstAdmin`, `rotatePassword`, `mustChangePassword` |
-| `src/lib/security.ts` | PBKDF2-SHA256 local hashing, AES-GCM session envelope, RBAC permission matrix, route/warehouse guards |
+| `WMS-FRONT/src/lib/db.ts` | Dexie **v10** schema. Adds `stockBalances`, `outboxEvents`, `telemetryEvents`; tenancy + dimension fields on the operational tables; bootstrap/rotation helpers (`requiresBootstrap`, `bootstrapInitialAdmin`, `rotateLocalPassword`, `validatePasswordStrength`); demo-seed gate (`DEMO_SEED_ENABLED`) |
+| `WMS-FRONT/src/lib/stockBalances.ts` | The dimensional FEFO engine: `getStockScope`, `allocatableDimensions`, `planFefoAllocation`, `commitAllocationPlan`, `consumeReservationUnits`, `releaseReservationUnits`, `upsertDimension`, `transferDimension`, `verifyPickScan`, `refreshInventoryRollup`, `expireStaleReservations`. Every local mutation goes through it |
+| `WMS-FRONT/src/lib/lifecycle.ts` | The 8 transactional steps (GRN → QC → putaway → allocate → pick → pack → dispatch → RMA), each inside one Dexie transaction with a deterministic idempotency key |
+| `WMS-FRONT/src/lib/allocation.ts` | Offline all-or-nothing multi-bin FEFO allocation + scan-verified pick confirmation |
+| `WMS-FRONT/src/lib/supabaseSync.ts` | Leased outbox drain under a Web Lock (`yesi-wms:outbox-drain`), cloud snapshot pull (`yesi-wms:cloud-pull`), telemetry batching, dead-letter retry/discard, `getSyncState`/`subscribeSyncState` |
+| `WMS-FRONT/src/lib/spreadsheet.ts` | Hardened boundary for untrusted uploads (see *Accepted dependency risk*) |
+| `WMS-FRONT/src/lib/auth.tsx` | Session handling plus `getBootstrapStatus`, `bootstrapFirstAdmin`, `rotatePassword`, `mustChangePassword` |
+| `WMS-FRONT/src/lib/security.ts` | PBKDF2-SHA256 local hashing, AES-GCM session envelope, RBAC permission matrix, route/warehouse guards |
 
 **FEFO ordering (identical in SQL and TypeScript):** soonest usable expiry → bin `pick_sequence` → deepest bin first on a tie. Expired lots are excluded from allocation, not merely flagged.
 
@@ -171,7 +171,7 @@ Leaving the Supabase variables empty is a supported mode: the app boots into **O
 
 ```bash
 supabase db push            # or, per file:
-supabase db execute --file supabase/migrations/<version>_<name>.sql
+cd WMS-BACK && supabase db execute --file supabase/migrations/<version>_<name>.sql
 ```
 
 Migration `005` in this repository is a **sanitized rewrite** (reference data only, no demo users) and intentionally diverges from the `005` already applied to the live project; legacy remediation for that project lives in `008` §C. Do not re-apply `008` to a database that already has it — it drops and rebuilds the balance uniqueness constraints.
@@ -201,9 +201,9 @@ docker compose up -d --build
 
 Mitigation in force:
 
-- All spreadsheet parsing goes through `src/lib/spreadsheet.ts`. It enforces a 12 MB cap and an extension allowlist **before** the parser runs, converts parser failures into typed `SpreadsheetError` codes, coerces every cell to a primitive, and drops `__proto__` / `constructor` / `prototype` and duplicate header keys before they are used as object keys (rows are built on a `null` prototype).
+- All spreadsheet parsing goes through `WMS-FRONT/src/lib/spreadsheet.ts`. It enforces a 12 MB cap and an extension allowlist **before** the parser runs, converts parser failures into typed `SpreadsheetError` codes, coerces every cell to a primitive, and drops `__proto__` / `constructor` / `prototype` and duplicate header keys before they are used as object keys (rows are built on a `null` prototype).
 - `XLSX.write*` (exports generated by this app from its own data) remains the only other use of the library.
-- The boundary is unit-tested (`src/__tests__/wms-spreadsheet-boundary.test.ts`).
+- The boundary is unit-tested (`WMS-FRONT/src/__tests__/wms-spreadsheet-boundary.test.ts`).
 
 **Remediation when a patched build is reachable:** replace the npm dependency with the vendor tarball (`npm install https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`) or migrate the four call sites (`InboundReceiving`, `DailyManual`, `Auditor`, plus export paths) to a maintained alternative, then re-run `npm audit`.
 

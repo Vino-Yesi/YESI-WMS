@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', 'releases', 'playwright-report', 'test-results', 'src-tauri/target']),
+  globalIgnores(['dist', 'releases', 'playwright-report', 'test-results', 'WMS-APP/src-tauri/target']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [
@@ -34,7 +34,12 @@ export default defineConfig([
     },
   },
   {
-    files: ['src/components/ui/**/*.{ts,tsx}', 'src/lib/*auth*.tsx', 'src/lib/i18n.tsx', 'src/lib/motion.tsx'],
+    files: [
+      'WMS-FRONT/src/components/ui/**/*.{ts,tsx}',
+      'WMS-FRONT/src/lib/*auth*.tsx',
+      'WMS-FRONT/src/lib/i18n.tsx',
+      'WMS-FRONT/src/lib/motion.tsx',
+    ],
     rules: {
       'react-refresh/only-export-components': 'off',
     },

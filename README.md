@@ -11,6 +11,18 @@ Two invariants drive the design:
 
 ## Architecture
 
+### Linked project separation
+
+This repository keeps the frontend, cloud backend, and native application in separate ownership folders while sharing one root toolchain and Git history:
+
+| Folder | Responsibility |
+|---|---|
+| [`WMS-FRONT/`](WMS-FRONT/) | React/Vite UI, PWA assets, unit tests, and browser smoke tests |
+| [`WMS-BACK/`](WMS-BACK/) | Supabase Edge Functions and PostgreSQL migrations |
+| [`WMS-APP/`](WMS-APP/) | Tauri desktop shell, native capabilities, and platform icons |
+
+The root `package.json` and lockfile link the projects through common build/test commands. The native app packages the frontend build, and the frontend calls the backend API; source data and implementation are not copied between folders.
+
 ### Cloud (Supabase PostgreSQL 17)
 
 | Domain | Contents |
@@ -28,7 +40,7 @@ Two invariants drive the design:
 | `audit` | Immutable audit log, system events, operational telemetry |
 | `reporting` | `v_wms_kpi_summary` (22 columns), `v_wms_users_safe`, `wms_system_metrics` |
 
-Schema history lives in `supabase/migrations/` as `001`…`009`; `008` (`20261114180000`) introduced the dimensional stock model, the leased outbox, command idempotency, the bootstrap/rotation RPCs and the telemetry table, and `009` (`20261209120000`) adds Telegram Gateway phone authentication (`wms_users.phone_number`, the request ledger and the enrolment/authorise/complete RPCs).
+Schema history lives in `WMS-BACK/supabase/migrations/` as `001`…`009`; `008` (`20261114180000`) introduced the dimensional stock model, the leased outbox, command idempotency, the bootstrap/rotation RPCs and the telemetry table, and `009` (`20261209120000`) adds Telegram Gateway phone authentication (`wms_users.phone_number`, the request ledger and the enrolment/authorise/complete RPCs).
 
 **Lifecycle RPCs** (`SECURITY DEFINER`, `FOR UPDATE` row locks, strictly idempotent):
 
@@ -43,13 +55,13 @@ Schema history lives in `supabase/migrations/` as `001`…`009`; `008` (`2026111
 - `wms_execute_command` — the single server-authoritative entry point the client uses; 9 commands routed through `wms_command_idempotency` so a replayed request is deduplicated instead of double-posted.
 - Reliability: `wms_claim_outbox_batch`, `wms_complete_outbox_event`, `wms_get_outbox_metrics`, `wms_record_telemetry`, `wms_purge_telemetry`, `wms_purge_expired_idempotency`, `wms_ingest_webhook`, `wms_guard_ledger_immutability` (ledger rows are `REVOKE`d from update/delete).
 
-### Edge Function gateway (`supabase/functions/wms-api`, v3.1.0)
+### Edge Function gateway (`WMS-BACK/supabase/functions/wms-api`, v3.1.0)
 
 `GET` → `health`, `metrics`, `bootstrap_status` · `POST` → `bootstrap_admin`, `rotate_password`, `command`, `telemetry`, `outbox_metrics`, `flush_outbox`, `webhook_order`, `telegram_gateway`.
 
 The gateway enforces an origin allowlist (`WMS_ALLOWED_ORIGINS`; unset ⇒ all browser origins rejected), requires a bearer token for `metrics` (`WMS_METRICS_TOKEN`), verifies an HMAC signature on `webhook_order` (`WMS_WEBHOOK_SECRET`), and returns a machine-readable `INVALID_JSON_PAYLOAD` 400 rather than a stack trace. `health` reports its own security posture so the client can display what is actually configured.
 
-### Marketplace integrations (`src/lib/marketplace`, v3.1)
+### Marketplace integrations (`WMS-FRONT/src/lib/marketplace`, v3.1)
 
 Unified **pull / push / fetch** order sync with **Ozon Seller**, **Wildberries** and **Yandex Market** APIs, managed from **Marketplace Hub** (`#/marketplace`, permission `integrations.manage`):
 
@@ -63,11 +75,11 @@ Setup guides per marketplace: [`docs/MARKETPLACE-INTEGRATIONS.md`](docs/MARKETPL
 
 ### Edge tier (browser / Tauri)
 
-- **Dexie v10** (`src/lib/db.ts`): `stockBalances`, `outboxEvents`, `telemetryEvents` plus the operational tables, with compound tenancy indexes (`[tenantCode+warehouseCode+…]`).
-- **`src/lib/stockBalances.ts`** — the dimensional FEFO stock engine. Every local mutation goes through `upsertDimension` / `transferDimension` / `commitAllocationPlan` / `consumeReservationUnits`, so availability, the rollup and the ledger can never disagree.
-- **`src/lib/lifecycle.ts`** — the 8 transactional steps (GRN → QC → putaway → allocate → pick → pack → dispatch → RMA), each in one Dexie transaction with a deterministic idempotency key.
-- **`src/lib/supabaseSync.ts`** — leased outbox drain under a Web Lock, cloud snapshot pull, telemetry batching, dead-letter queue with retry/discard.
-- **`src/lib/spreadsheet.ts`** — hardened ingestion boundary for untrusted uploads (size/type guards, prototype-pollution key filtering, primitive coercion).
+- **Dexie v10** (`WMS-FRONT/src/lib/db.ts`): `stockBalances`, `outboxEvents`, `telemetryEvents` plus the operational tables, with compound tenancy indexes (`[tenantCode+warehouseCode+…]`).
+- **`WMS-FRONT/src/lib/stockBalances.ts`** — the dimensional FEFO stock engine. Every local mutation goes through `upsertDimension` / `transferDimension` / `commitAllocationPlan` / `consumeReservationUnits`, so availability, the rollup and the ledger can never disagree.
+- **`WMS-FRONT/src/lib/lifecycle.ts`** — the 8 transactional steps (GRN → QC → putaway → allocate → pick → pack → dispatch → RMA), each in one Dexie transaction with a deterministic idempotency key.
+- **`WMS-FRONT/src/lib/supabaseSync.ts`** — leased outbox drain under a Web Lock, cloud snapshot pull, telemetry batching, dead-letter queue with retry/discard.
+- **`WMS-FRONT/src/lib/spreadsheet.ts`** — hardened ingestion boundary for untrusted uploads (size/type guards, prototype-pollution key filtering, primitive coercion).
 
 ---
 
@@ -137,7 +149,7 @@ Operational health is visible in-app at **Cloud Monitor** (`#/cloud-monitor`): l
 
 These are deliberate, documented gaps rather than silent ones:
 
-- **`xlsx` 0.18.5** is the last release published to npm and carries two advisories (prototype pollution CVE-2023-30533, ReDoS CVE-2024-22363). Patched builds are distributed only from `cdn.sheetjs.com`, which is outside this project's allowed registries. All spreadsheet parsing is therefore funnelled through `src/lib/spreadsheet.ts`, which caps upload size, rejects unsupported types and strips pollution keys before any parsed value reaches business logic. Upgrading the dependency is tracked in `docs/ARCHITECTURE-AND-OPERATIONS.md` → *Accepted dependency risk*.
+- **`xlsx` 0.18.5** is the last release published to npm and carries two advisories (prototype pollution CVE-2023-30533, ReDoS CVE-2024-22363). Patched builds are distributed only from `cdn.sheetjs.com`, which is outside this project's allowed registries. All spreadsheet parsing is therefore funnelled through `WMS-FRONT/src/lib/spreadsheet.ts`, which caps upload size, rejects unsupported types and strips pollution keys before any parsed value reaches business logic. Upgrading the dependency is tracked in `docs/ARCHITECTURE-AND-OPERATIONS.md` → *Accepted dependency risk*.
 - **No live carrier tracking feed.** The tracking view reconstructs a trail from this WMS's own dispatch ledger and states that no in-transit status is inferred.
 - **HSTS is inert on the container's plain-HTTP listener** and takes effect once TLS is terminated in front of it. `preload` is intentionally not enabled.
 

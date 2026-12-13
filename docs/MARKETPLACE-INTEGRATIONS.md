@@ -4,8 +4,8 @@ YESI-WMS ships a unified marketplace layer that pulls, pushes and fetches orders
 from the three RU marketplaces, with credential security as the primary design
 constraint. This document is the operator + developer guide.
 
-> Module code: `src/lib/marketplace/` · UI: `Marketplace Hub` (`/marketplace`)
-> Tests: `src/__tests__/marketplace.test.ts`, `src/__tests__/marketplace-sync.test.ts`
+> Module code: `WMS-FRONT/src/lib/marketplace/` · UI: `Marketplace Hub` (`/marketplace`)
+> Tests: `WMS-FRONT/src/__tests__/marketplace.test.ts`, `WMS-FRONT/src/__tests__/marketplace-sync.test.ts`
 
 ---
 
@@ -123,7 +123,7 @@ The Hub's *Gateway & Logs* tab shows:
 ## 6. Developer reference
 
 ```
-src/lib/marketplace/
+WMS-FRONT/src/lib/marketplace/
 ├── types.ts          unified model + documented rate-limit defaults
 ├── vault.ts          AES-GCM credential vault + fingerprints + redaction
 ├── oauth.ts          OAuth 2.0 (PKCE, state, refresh) — Yandex
@@ -165,7 +165,7 @@ Extend for a new marketplace:
 
 ## Integration Hub hardening (v1.4)
 
-- `src/lib/integrations/secureEndpoints.ts` — endpoint credentials are sealed with AES-GCM-256
+- `WMS-FRONT/src/lib/integrations/secureEndpoints.ts` — endpoint credentials are sealed with AES-GCM-256
   (`saveEndpointCredentials`), surfaced only as masked fingerprints
   (`readEndpointFingerprints`), and unsealed solely inside the probe path.
 - `validateEndpointUrl` rejects non-HTTPS and private-network targets
