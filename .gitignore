@@ -18,6 +18,7 @@ supabase/.temp/
 .env
 .env.local
 .env.*.local
+.env.supabase-secrets
 
 # OS & editor files
 .DS_Store

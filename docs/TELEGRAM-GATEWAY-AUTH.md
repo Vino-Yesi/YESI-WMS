@@ -124,12 +124,14 @@ supabase secrets set WMS_ALLOWED_ORIGINS=https://yesi-wms.vercel.app       # req
 supabase functions deploy wms-api --no-verify-jwt          # the proxy itself must exist
 ```
 
-The pilot deployment (`soxaauqlzdjvalyllaxy`) already has migration `009`,
-`+971524468664` enrolled on `VinoVj`, and the Vercel front end live on
-https://yesi-wms.vercel.app. The Gateway token **is** set. The one remaining
-gap is that `wms-api` itself has never been deployed — and because every route
-out of the coding sandbox to `api.supabase.com` is firewalled, the deploy is
-wired to the GitHub runner instead (`.github/workflows/deploy-edge-functions.yml`).
+The deployment notes identify `soxaauqlzdjvalyllaxy` as the pilot project and
+record migration `009` plus the Vercel front end. They disagree on whether the
+Gateway token and origin allowlist are currently set and whether `wms-api` is
+deployed. Treat these as historical notes, verify the project in the dashboard,
+then check `supabase secrets list` and the gateway health response before
+changing anything. See
+[`SUPABASE-ACCESS-AND-CREDENTIALS.md`](SUPABASE-ACCESS-AND-CREDENTIALS.md)
+for the target-project and credential checklist.
 
 #### Deploying `wms-api` — two supported paths
 
@@ -199,11 +201,10 @@ curl -s -X POST "$BASE?action=telegram_gateway" -H "apikey: $KEY" \
 ```
 
 Sending to the number the Gateway account was opened with is **free**, so the
-whole chain can be proven before any balance is funded. What is still missing there is exactly the three
-lines above that need account-holder credentials: the secret itself, the origin
-allowlist for that host, and the `wms-api` deployment. Until they land, the
-login page reports the Gateway channel as unavailable and falls back to
-password / e-mail OTP / Telegram bot OTP, which are already live.
+whole chain can be proven before any balance is funded. Treat phone sign-in as
+unavailable until the health and Gateway checks above confirm the Edge Function
+is deployed and configured; other sign-in options remain available according
+to the live deployment.
 
 The token is billable and grants the whole verification balance, so it is never
 placed in a `VITE_*` variable: those are inlined into the browser bundle. In the

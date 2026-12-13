@@ -171,7 +171,9 @@ function BrandMark() {
           transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
           onError={() => setImgOk(false)}
           className="relative h-[152px] w-[152px] object-contain select-none sm:h-[188px] sm:w-[188px]"
-          style={{ filter: 'drop-shadow(0 0 34px rgba(52,211,153,0.55)) drop-shadow(0 0 84px rgba(16,185,129,0.3))' }}
+          style={{
+            filter: 'drop-shadow(0 0 34px rgba(52,211,153,0.55)) drop-shadow(0 0 84px rgba(16,185,129,0.3))',
+          }}
           draggable={false}
         />
       ) : (
@@ -411,7 +413,7 @@ export default function Login() {
   const navigate = useNavigate();
 
   const [mode, setMode] = useState<LoginMode>('identifier');
-  const [identifier, setIdentifier] = useState(DEFAULT_ADMIN_EMAIL);
+  const [identifier, setIdentifier] = useState('');
   const [code, setCode] = useState('');
   const [devCode, setDevCode] = useState('');
   const [resendIn, setResendIn] = useState(0);

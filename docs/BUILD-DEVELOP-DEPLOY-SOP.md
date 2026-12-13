@@ -253,6 +253,10 @@ Android/Zebra: install banner). Workbox precaches the shell for offline startup.
 
 ### 3.5 Cloud backend provisioning (once per project)
 
+For credential sources, browser-safe keys, CLI access, target-project checks,
+and Edge secret handling, follow
+[Supabase Access & Credential Setup](SUPABASE-ACCESS-AND-CREDENTIALS.md) first.
+
 ```bash
 # 1. migrations, in order — 008 must NEVER be re-applied to a database that
 #    already records 20261114180000 in supabase_migrations.schema_migrations

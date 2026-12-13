@@ -5,46 +5,69 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ─── in-memory db fake for maintenance ──────────────────────────────────────
 
-interface Row { id?: number; createdAt?: string; seenAt?: string; status?: string }
+interface Row { id?: number; timestamp?: string; createdAt?: string; seenAt?: string; status?: string }
 const tables: Record<string, Row[]> = {
   auditLogs: [],
+  inventoryMovements: [],
+  workerTasks: [],
+  qcHolds: [],
   marketplaceSyncLogs: [],
   marketplaceEvents: [],
   webhookEvents: [],
 };
-const deletedIds: Record<string, number[]> = { marketplaceSyncLogs: [], marketplaceEvents: [], webhookEvents: [] };
+const deletedIds: Record<string, number[]> = {
+  auditLogs: [],
+  inventoryMovements: [],
+  workerTasks: [],
+  qcHolds: [],
+  marketplaceSyncLogs: [],
+  marketplaceEvents: [],
+  webhookEvents: [],
+};
 const prefs = new Map<string, string>();
 
-vi.mock('@/lib/db', () => ({
-  db: {
-    preferences: {
-      where: () => ({
-        first: async () => {
-          const value = prefs.get('maintenance_config');
-          return value ? { key: 'maintenance_config', value } : undefined;
-        },
-      }),
-      put: async (row: { key: string; value: string }) => {
-        prefs.set(row.key, row.value);
-        return 1;
-      },
-    },
-    auditLogs: { add: async () => 1, where: () => ({ below: () => ({ toArray: async () => [] }) }) },
-    inventoryMovements: { where: () => ({ below: () => ({ toArray: async () => [] }) }) },
-    workerTasks: { where: () => ({ below: () => ({ and: () => ({ toArray: async () => [] }) }) }) },
-    qcHolds: { where: () => ({ below: () => ({ and: () => ({ toArray: async () => [] }) }) }) },
-    table: (name: string) => ({
-      bulkDelete: async (ids: number[]) => {
-        deletedIds[name].push(...ids);
+vi.mock('@/lib/db', () => {
+  const makeTable = (name: string) => ({
+    where: (field: keyof Row) => ({
+      below: (cutoff: string) => {
+        const collection = (matches: (row: Row) => boolean) => ({
+          and: (predicate: (row: Row) => boolean) => collection((row) => matches(row) && predicate(row)),
+          delete: async () => {
+            const removed = tables[name].filter(matches);
+            tables[name] = tables[name].filter((row) => !matches(row));
+            deletedIds[name].push(...removed.map((row) => row.id).filter((id): id is number => id != null));
+            return removed.length;
+          },
+        });
+        return collection((row) => String(row[field] ?? '') < cutoff);
       },
     }),
-    // marketplace tables expose the filter(...) -> toArray() chain used by the sweep
-    marketplaceSyncLogs: { filter: (f: (r: Row) => boolean) => ({ toArray: async () => tables.marketplaceSyncLogs.filter(f) }) },
-    marketplaceEvents: { filter: (f: (r: Row) => boolean) => ({ toArray: async () => tables.marketplaceEvents.filter(f) }) },
-    webhookEvents: { filter: (f: (r: Row) => boolean) => ({ toArray: async () => tables.webhookEvents.filter(f) }) },
-  },
-  logAction: async () => 1,
-}));
+  });
+  return {
+    db: {
+      preferences: {
+        where: () => ({
+          first: async () => {
+            const value = prefs.get('maintenance_config');
+            return value ? { key: 'maintenance_config', value } : undefined;
+          },
+        }),
+        put: async (row: { key: string; value: string }) => {
+          prefs.set(row.key, row.value);
+          return 1;
+        },
+      },
+      auditLogs: { add: async () => 1, ...makeTable('auditLogs') },
+      inventoryMovements: makeTable('inventoryMovements'),
+      workerTasks: makeTable('workerTasks'),
+      qcHolds: makeTable('qcHolds'),
+      marketplaceSyncLogs: makeTable('marketplaceSyncLogs'),
+      marketplaceEvents: makeTable('marketplaceEvents'),
+      webhookEvents: makeTable('webhookEvents'),
+    },
+    logAction: async () => 1,
+  };
+});
 
 import { shouldReport, newReportState, errorKeyFrom, MAX_REPORTS_PER_SESSION } from '@/lib/resilience';
 import { runSystemCleanup } from '@/lib/maintenance';
@@ -107,10 +130,28 @@ describe('maintenance — marketplace log retention', () => {
       { id: 21, seenAt: old(60) },
       { id: 22, seenAt: fresh() },
     ];
-    deletedIds.marketplaceSyncLogs = [];
-    deletedIds.marketplaceEvents = [];
-    deletedIds.webhookEvents = [];
+    tables.auditLogs = [{ id: 31, timestamp: old(100) }, { id: 32, timestamp: fresh() }];
+    tables.inventoryMovements = [{ id: 41, timestamp: old(70) }, { id: 42, timestamp: fresh() }];
+    tables.workerTasks = [
+      { id: 51, createdAt: old(40), status: 'completed' },
+      { id: 52, createdAt: old(40), status: 'in_progress' },
+    ];
+    tables.qcHolds = [
+      { id: 61, createdAt: old(20), status: 'released' },
+      { id: 62, createdAt: old(20), status: 'hold' },
+    ];
+    for (const name of Object.keys(deletedIds)) deletedIds[name] = [];
     prefs.clear();
+  });
+
+  it('deletes expired indexed records without removing active workflow rows', async () => {
+    const report = await runSystemCleanup();
+    expect(report.auditLogsDeleted).toBe(1);
+    expect(report.inventoryMovementsDeleted).toBe(1);
+    expect(report.oldCompletedTasksDeleted).toBe(1);
+    expect(report.qcHoldsDeleted).toBe(1);
+    expect(deletedIds.workerTasks).toEqual([51]);
+    expect(deletedIds.qcHolds).toEqual([61]);
   });
 
   it('deletes sync logs beyond the 30-day retention', async () => {

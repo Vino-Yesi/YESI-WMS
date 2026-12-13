@@ -108,6 +108,10 @@ npm run test:e2e         # Playwright smoke suite (CI installs Chromium)
 
 Leaving `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` empty is supported: the app boots into **Offline-Edge mode**, queues every lifecycle command in the local outbox and replays it (with idempotency keys) once a cloud scope is configured.
 
+For the complete credential sources, local configuration, Supabase CLI access,
+Edge secrets, and first-run bootstrap, see the
+[Supabase Access & Credential Setup](docs/SUPABASE-ACCESS-AND-CREDENTIALS.md).
+
 ---
 
 ## Deployment & observability

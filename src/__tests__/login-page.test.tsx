@@ -115,6 +115,7 @@ describe('login page', () => {
     const input = el.querySelector<HTMLInputElement>('input[placeholder="Email, Telegram or phone number"]');
     expect(input).not.toBeNull();
     expect(input?.getAttribute('aria-label')).toBe('Email, Telegram or phone number');
+    expect(input?.value).toBe('');
 
     const submit = el.querySelector<HTMLButtonElement>('button[type="submit"]');
     expect(submit?.textContent?.toLowerCase()).toContain('get code');

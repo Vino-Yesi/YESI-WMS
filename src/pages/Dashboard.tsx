@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { db, type InventoryMovement } from '@/lib/db';
 import { getStockScope } from '@/lib/stockBalances';
@@ -64,121 +64,134 @@ export default function Dashboard() {
   const [forecastAlerts, setForecastAlerts] = useState<ForecastAlert[]>([]);
   const [lastRefresh, setLastRefresh] = useState<string>('');
   const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState(false);
   const [sync, setSync] = useState<SyncSnapshotState>(() => getSyncState());
+  const refreshInFlight = useRef<Promise<void> | null>(null);
 
   // Live cloud-sync posture: real queue depth, real round-trip latency and the
   // authoritative KPI row from `v_wms_kpi_summary` when cloud mode is active.
   useEffect(() => subscribeSyncState(setSync), []);
 
-  const loadStats = useCallback(async () => {
+  const loadStats = useCallback(() => {
+    if (refreshInFlight.current) return refreshInFlight.current;
+
     setRefreshing(true);
-    try {
-      // Strict warehouse scoping: the dashboard reports ONE site, never a global
-      // sum across facilities.
-      const scope = await getStockScope(await getActiveWarehouseCode());
-      const whPair = [scope.tenantCode, scope.warehouseCode] as [string, string];
+    const refresh = (async () => {
+      try {
+        // Strict warehouse scoping: the dashboard reports ONE site, never a global
+        // sum across facilities.
+        const scope = await getStockScope(await getActiveWarehouseCode());
+        const whPair = [scope.tenantCode, scope.warehouseCode] as [string, string];
 
-      // Parallel indexed/bounded queries instead of 9 sequential full-table scans
-      const [
-        inventory,
-        orders,
-        balances,
-        returnsCount,
-        qcHoldsCount,
-        pendingCounts,
-        postingCount,
-        waveActive,
-        workerTasksActive,
-        movements,
-      ] = await Promise.all([
-        db.inventory.where('[tenantCode+warehouseCode]').equals(whPair).toArray(),
-        db.orders.where('[tenantCode+warehouseCode]').equals(whPair).toArray(),
-        db.stockBalances.where('[tenantCode+warehouseCode]').equals(whPair).toArray(),
-        db.returns.where('[tenantCode+warehouseCode]').equals(whPair).count(),
-        db.qcHolds.where('[tenantCode+warehouseCode]').equals(whPair).and((q) => q.status === 'hold').count(),
-        db.cycleCounts.where('status').equals('pending').count(),
-        db.postingRecords.count(),
-        db.waveBatches.where('status').anyOf(['open', 'picking']).count(),
-        db.workerTasks.where('status').equals('in_progress').count(),
-        db.inventoryMovements.where('[tenantCode+warehouseCode]').equals(whPair).reverse().limit(5).toArray(),
-      ]);
+        // Parallel indexed/bounded queries instead of 9 sequential full-table scans
+        const [
+          inventory,
+          orders,
+          balances,
+          returnsCount,
+          qcHoldsCount,
+          pendingCounts,
+          postingCount,
+          waveActive,
+          workerTasksActive,
+          movements,
+        ] = await Promise.all([
+          db.inventory.where('[tenantCode+warehouseCode]').equals(whPair).toArray(),
+          db.orders.where('[tenantCode+warehouseCode]').equals(whPair).toArray(),
+          db.stockBalances.where('[tenantCode+warehouseCode]').equals(whPair).toArray(),
+          db.returns.where('[tenantCode+warehouseCode]').equals(whPair).count(),
+          db.qcHolds.where('[tenantCode+warehouseCode]').equals(whPair).and((q) => q.status === 'hold').count(),
+          db.cycleCounts.where('status').equals('pending').count(),
+          db.postingRecords.count(),
+          db.waveBatches.where('status').anyOf(['open', 'picking']).count(),
+          db.workerTasks.where('status').equals('in_progress').count(),
+          db.inventoryMovements.where('[tenantCode+warehouseCode]').equals(whPair).reverse().limit(5).toArray(),
+        ]);
 
-      // Dimensional truth: totals come from the balance rows, so quarantine and
-      // reserved units are visible instead of being folded into "total stock".
-      const totalStock = balances.reduce((sum, b) => sum + (b.onHandQty || 0), 0);
-      const reservedUnits = balances.reduce((sum, b) => sum + (b.reservedQty || 0), 0);
-      const quarantineUnits = balances.reduce((sum, b) => sum + (b.quarantineQty || 0), 0);
-      const availableUnits = balances
-        .filter((b) => b.stockStatus === 'AVAILABLE')
-        .reduce((sum, b) => sum + Math.max(0, (b.onHandQty || 0) - (b.reservedQty || 0) - (b.quarantineQty || 0)), 0);
-      const activeBins = new Set(balances.filter((b) => (b.onHandQty || 0) > 0).map((b) => b.location)).size;
-      const binsPerSku = new Map<string, Set<string>>();
-      for (const b of balances) {
-        if ((b.onHandQty || 0) <= 0) continue;
-        binsPerSku.set(b.sku, (binsPerSku.get(b.sku) ?? new Set<string>()).add(b.location));
+        // Dimensional truth: totals come from the balance rows, so quarantine and
+        // reserved units are visible instead of being folded into "total stock".
+        const totalStock = balances.reduce((sum, b) => sum + (b.onHandQty || 0), 0);
+        const reservedUnits = balances.reduce((sum, b) => sum + (b.reservedQty || 0), 0);
+        const quarantineUnits = balances.reduce((sum, b) => sum + (b.quarantineQty || 0), 0);
+        const availableUnits = balances
+          .filter((b) => b.stockStatus === 'AVAILABLE')
+          .reduce((sum, b) => sum + Math.max(0, (b.onHandQty || 0) - (b.reservedQty || 0) - (b.quarantineQty || 0)), 0);
+        const activeBins = new Set(balances.filter((b) => (b.onHandQty || 0) > 0).map((b) => b.location)).size;
+        const binsPerSku = new Map<string, Set<string>>();
+        for (const b of balances) {
+          if ((b.onHandQty || 0) <= 0) continue;
+          binsPerSku.set(b.sku, (binsPerSku.get(b.sku) ?? new Set<string>()).add(b.location));
+        }
+        const multiBinSkus = Array.from(binsPerSku.values()).filter((set) => set.size > 1).length;
+
+        const lowStock = inventory.filter((item) => (item.availableStock ?? item.stock ?? 0) < (item.reorderPoint || 10));
+        const pending = orders.filter((o) => ['Pending', 'Picking', 'Packed', 'ReadyToShip'].includes(o.status));
+        const shipped = orders.filter((o) => o.status === 'Shipped');
+
+        // "Shipped today" is derived from the real dispatch timestamp, bounded by
+        // local midnight — never from the total count of Shipped orders.
+        const startOfToday = new Date();
+        startOfToday.setHours(0, 0, 0, 0);
+        const shippedToday = orders.filter((o) => {
+          if (o.status !== 'Shipped' && o.status !== 'Returned') return false;
+          const at = o.shippedAt ? new Date(o.shippedAt).getTime() : NaN;
+          return Number.isFinite(at) && at >= startOfToday.getTime();
+        }).length;
+
+        const reorderAlerts = inventory.filter((item) => item.reorderPoint && (item.availableStock ?? item.stock ?? 0) <= item.reorderPoint);
+        const totalShippable = pending.length + shipped.length;
+
+        const velocityMultiplier = { high: 8, medium: 4, low: 1 } as const;
+        const forecast = inventory
+          .map((item) => {
+            const vel = (item.velocity || 'low') as keyof typeof velocityMultiplier;
+            const dailyBurn = velocityMultiplier[vel] || 1;
+            const days = item.stock > 0 ? Math.floor(item.stock / dailyBurn) : 0;
+            return { sku: item.sku, product: item.product, stock: item.stock, velocity: item.velocity || 'low', daysUntilStockout: days };
+          })
+          .filter((f) => f.daysUntilStockout <= 7 && f.daysUntilStockout > 0)
+          .sort((a, b) => a.daysUntilStockout - b.daysUntilStockout)
+          .slice(0, 5);
+
+        setStats({
+          totalStock,
+          lowStock: lowStock.length,
+          pendingOrders: pending.length,
+          shippedToday,
+          totalReturns: returnsCount,
+          totalSkus: inventory.length,
+          qcHolds: qcHoldsCount,
+          pendingCounts,
+          reorderAlerts: reorderAlerts.length,
+          postingCount,
+          waveActive,
+          workerTasksActive,
+          avgFulfillmentRate: totalShippable > 0 ? (shipped.length / totalShippable) * 100 : 0,
+          warehouseCode: scope.warehouseCode,
+          reservedUnits,
+          quarantineUnits,
+          availableUnits,
+          activeBins,
+          multiBinSkus,
+          shippedAllTime: shipped.length,
+        });
+
+        setRecentOrders(orders.slice(-5).reverse());
+        setLowStockItems(lowStock.slice(0, 5));
+        setRecentMovements(movements);
+        setForecastAlerts(forecast);
+        setLastRefresh(new Date().toLocaleTimeString());
+        setRefreshError(false);
+      } catch {
+        setRefreshError(true);
+      } finally {
+        setRefreshing(false);
+        refreshInFlight.current = null;
       }
-      const multiBinSkus = Array.from(binsPerSku.values()).filter((set) => set.size > 1).length;
+    })();
 
-      const lowStock = inventory.filter((item) => (item.availableStock ?? item.stock ?? 0) < (item.reorderPoint || 10));
-      const pending = orders.filter((o) => ['Pending', 'Picking', 'Packed', 'ReadyToShip'].includes(o.status));
-      const shipped = orders.filter((o) => o.status === 'Shipped');
-
-      // "Shipped today" is derived from the real dispatch timestamp, bounded by
-      // local midnight — never from the total count of Shipped orders.
-      const startOfToday = new Date();
-      startOfToday.setHours(0, 0, 0, 0);
-      const shippedToday = orders.filter((o) => {
-        if (o.status !== 'Shipped' && o.status !== 'Returned') return false;
-        const at = o.shippedAt ? new Date(o.shippedAt).getTime() : NaN;
-        return Number.isFinite(at) && at >= startOfToday.getTime();
-      }).length;
-
-      const reorderAlerts = inventory.filter((item) => item.reorderPoint && (item.availableStock ?? item.stock ?? 0) <= item.reorderPoint);
-      const totalShippable = pending.length + shipped.length;
-
-      const velocityMultiplier = { high: 8, medium: 4, low: 1 } as const;
-      const forecast = inventory
-        .map((item) => {
-          const vel = (item.velocity || 'low') as keyof typeof velocityMultiplier;
-          const dailyBurn = velocityMultiplier[vel] || 1;
-          const days = item.stock > 0 ? Math.floor(item.stock / dailyBurn) : 0;
-          return { sku: item.sku, product: item.product, stock: item.stock, velocity: item.velocity || 'low', daysUntilStockout: days };
-        })
-        .filter((f) => f.daysUntilStockout <= 7 && f.daysUntilStockout > 0)
-        .sort((a, b) => a.daysUntilStockout - b.daysUntilStockout)
-        .slice(0, 5);
-
-      setStats({
-        totalStock,
-        lowStock: lowStock.length,
-        pendingOrders: pending.length,
-        shippedToday,
-        totalReturns: returnsCount,
-        totalSkus: inventory.length,
-        qcHolds: qcHoldsCount,
-        pendingCounts,
-        reorderAlerts: reorderAlerts.length,
-        postingCount,
-        waveActive,
-        workerTasksActive,
-        avgFulfillmentRate: totalShippable > 0 ? (shipped.length / totalShippable) * 100 : 0,
-        warehouseCode: scope.warehouseCode,
-        reservedUnits,
-        quarantineUnits,
-        availableUnits,
-        activeBins,
-        multiBinSkus,
-        shippedAllTime: shipped.length,
-      });
-
-      setRecentOrders(orders.slice(-5).reverse());
-      setLowStockItems(lowStock.slice(0, 5));
-      setRecentMovements(movements);
-      setForecastAlerts(forecast);
-      setLastRefresh(new Date().toLocaleTimeString());
-    } finally {
-      setRefreshing(false);
-    }
+    refreshInFlight.current = refresh;
+    return refresh;
   }, []);
 
   useEffect(() => {
@@ -225,20 +238,25 @@ export default function Dashboard() {
       {/* Page Header with live pulse and refresh */}
       <div className="mb-6 flex items-center justify-between">
         <div>
-          <p className="mb-1 text-[9px] font-semibold uppercase tracking-[0.24em] text-emerald-300/70">
+          <p className="mb-1 text-[9px] font-semibold uppercase tracking-[0.24em] text-accent-sky/75">
             Control tower · warehouse operations
           </p>
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-bold text-text-primary">Operations Center</h1>
             <span className="relative flex h-2.5 w-2.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent-green opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-accent-green"></span>
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent-sky opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-accent-sky"></span>
             </span>
           </div>
           <p className="text-sm text-text-secondary mt-1">
             Real-time warehouse performance overview
             {lastRefresh && <span className="ml-2 text-[10px] font-mono opacity-60">refreshed {lastRefresh}</span>}
           </p>
+          {refreshError && (
+            <p className="mt-2 text-xs text-accent-red" role="alert">
+              Dashboard data could not be refreshed. Existing values may be stale; use refresh to retry.
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2 mt-2 text-[10px] font-mono">
             <span className="px-2 py-0.5 rounded-full bg-accent-sky/10 text-accent-sky border border-accent-sky/20">
               {stats.warehouseCode || 'NO SCOPE'}
@@ -329,7 +347,7 @@ export default function Dashboard() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.2 + i * 0.05, duration: 0.3 }}
             onClick={() => navigate(link.path)}
-            className="dashboard-panel rounded-xl p-4 text-left hover:border-accent-green/35 transition-all border border-transparent"
+            className="dashboard-panel rounded-xl p-4 text-left hover:border-accent-sky/35 transition-all"
           >
             <div className="flex items-center justify-between mb-2">
               <link.icon className={`w-4 h-4 ${link.color}`} />
@@ -346,7 +364,7 @@ export default function Dashboard() {
         <motion.button
           initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}
           onClick={() => navigate('/posting-tracker')}
-          className="dashboard-panel rounded-xl p-3 text-left hover:border-accent-green/35 transition-all border border-transparent flex items-center gap-3"
+          className="dashboard-panel rounded-xl p-3 text-left hover:border-accent-sky/35 transition-all flex items-center gap-3"
         >
           <Camera className="w-4 h-4 text-accent-sky" />
           <div>
@@ -357,7 +375,7 @@ export default function Dashboard() {
         <motion.button
           initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.32 }}
           onClick={() => navigate('/barcode-scanner')}
-          className="dashboard-panel rounded-xl p-3 text-left hover:border-accent-green/35 transition-all border border-transparent flex items-center gap-3"
+          className="dashboard-panel rounded-xl p-3 text-left hover:border-accent-sky/35 transition-all flex items-center gap-3"
         >
           <QrCode className="w-4 h-4 text-accent-green" />
           <div>
@@ -368,7 +386,7 @@ export default function Dashboard() {
         <motion.button
           initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.34 }}
           onClick={() => navigate('/guardian')}
-          className="dashboard-panel rounded-xl p-3 text-left hover:border-accent-green/35 transition-all border border-transparent flex items-center gap-3"
+          className="dashboard-panel rounded-xl p-3 text-left hover:border-accent-sky/35 transition-all flex items-center gap-3"
         >
           <Wand2 className="w-4 h-4 text-accent-yellow" />
           <div>
@@ -379,7 +397,7 @@ export default function Dashboard() {
         <motion.button
           initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.36 }}
           onClick={() => navigate('/inbound')}
-          className="dashboard-panel rounded-xl p-3 text-left hover:border-accent-green/35 transition-all border border-transparent flex items-center gap-3"
+          className="dashboard-panel rounded-xl p-3 text-left hover:border-accent-sky/35 transition-all flex items-center gap-3"
         >
           <Truck className="w-4 h-4 text-accent-sky" />
           <div>
