@@ -308,6 +308,42 @@ can reach `api.supabase.com`, `npx supabase functions deploy wms-api
 Password, e-mail OTP, Telegram bot OTP, bootstrap and 2FA sign-in are unaffected
 by those three steps: they talk to Postgres RPCs directly and are already live.
 
+#### 3.5.2 Pilot real-world test data & accounts (seeded 2026-12-14)
+
+The pilot database is seeded to a realistic mid-day state so every screen has
+live rows, using the repo's data script **`WMS-BACK/supabase/seed/`**
+(`pilot_real_world_day.sql`, idempotent, never a migration — see its README).
+It drives the system's own lifecycle RPCs (system context, `p_session_token =>
+NULL`) and leaves:
+
+| Area | State |
+| --- | --- |
+| Orders (DXB-FC1) | 2 `Shipped`, 1 `Packed`, 1 `ReadyToShip`, 3 `Allocated` (open pick tasks), 1 `Pending` |
+| Inbound | GRN `PO-2026-1101` 10× A17Black256 lot `LOT-2026-12` put away; GRN `PO-2026-1102` 5× MEQW4 with putaway left open to complete |
+| Ledger / audit / outbox | allocation ×7, pick ×4, putaway ×1, outbound ×2; `ORDER_ALLOCATED` ×7, `PICK_CONFIRMED` ×4, `ORDER_SHIPPED` ×2, `INVENTORY_PUTAWAY` ×1 |
+| KPI view | 220 on-hand / 5 reserved / 215 available, 6 open orders, 3 open pick tasks, 14 outbox pending |
+
+Seeding exposed and fixed a real defect: **`wms_dispatch_order` failed with
+`42703 column "created_at" does not exist`** (008 ordered `wms_reservations`
+by `created_at`; the column is `reserved_at`). Migration
+`20261214183000_010_fix_dispatch_reservation_ordering.sql` carries the fix and
+it is applied live — without it no order can ever be dispatched.
+
+Test accounts (created via `wms_upsert_user_secure`, bcrypt, `must_change_password
+= true` so each is rotated at first login; passwords live **only** in the
+gitignored root `.env`):
+
+| Username | Role |
+| --- | --- |
+| `VinoVj` | admin — its previous `password_hash` was an 11-char non-bcrypt value that could never verify; repaired with `WMS_ADMIN_BOOTSTRAP_PASSWORD` |
+| `floor.supervisor` | supervisor (`WMS_TEST_SUPERVISOR_PASSWORD`) |
+| `floor.operator` | operator (`WMS_TEST_OPERATOR_PASSWORD`) |
+| `floor.auditor` | auditor (`WMS_TEST_AUDITOR_PASSWORD`) |
+
+Login smoke-tested end-to-end against `wms_authenticate_user_v2`
+(`authenticated: true` for `VinoVj` and `floor.operator`). The pilot phone
+`+971524468664` stays on `VinoVj` for the Telegram/phone channel.
+
 ### 3.6 Post-deploy verification runbook
 
 ```bash
