@@ -3,11 +3,24 @@ global:
   evaluation_interval: 30s
 
 scrape_configs:
-  # Set target hostname to your deployment's Supabase Edge Function domain (<project-ref>.supabase.co)
+  # Target is the pilot project's Supabase Edge Function domain
+  # (docs/BUILD-DEVELOP-DEPLOY-SOP.md §3.5.1 — ref soxaauqlzdjvalyllaxy).
+  #
+  # `action=metrics` is fail-closed: it requires WMS_METRICS_TOKEN (set as an
+  # Edge secret; the only retrievable copy lives in .env.supabase-secrets).
+  # Without a token on the scrape path Prometheus will see 401 METRICS_UNAUTHORIZED.
+  # To authenticate the scrape, add the token as a bearer token file mounted
+  # into this container, e.g. in docker-compose.yml:
+  #   volumes:
+  #     - ./ops/prometheus/wms-metrics.token:/etc/prometheus/wms-metrics.token:ro
+  # and under this job:
+  #   authorization:
+  #     type: Bearer
+  #     credentials_file: /etc/prometheus/wms-metrics.token
   - job_name: 'yesi-wms-supabase-edge'
     scheme: https
     metrics_path: '/functions/v1/wms-api'
     params:
       action: ['metrics']
     static_configs:
-      - targets: ['your-project-ref.supabase.co']
+      - targets: ['soxaauqlzdjvalyllaxy.supabase.co']

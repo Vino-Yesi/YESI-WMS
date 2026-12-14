@@ -278,7 +278,7 @@ Both counts in the catalog's RLS verification query must be `0`. Then complete t
 first-run bootstrap from the app (or `wms_bootstrap_first_admin`), and rotate any
 account still flagged `must_change_password`.
 
-#### 3.5.1 This deployment's live wiring (verified 2026-12-09)
+#### 3.5.1 This deployment's live wiring (verified 2026-12-14)
 
 | Piece | Value |
 | --- | --- |
@@ -287,21 +287,23 @@ account still flagged `must_change_password`.
 | Pilot phone | `+971524468664` on operator `VinoVj`, tenant `YESI-FZCO` |
 | Vercel project | `yesi-wms` (`prj_aG26T7ojXw3n4Bvmm7p04VoDxVbe`, team `vino-vj-s-projects`) |
 | Production URL | https://yesi-wms.vercel.app (+ `yesi-wms-git-main-vino-vj-s-projects.vercel.app`) |
-| `VITE_*` on Vercel | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_WMS_TENANT_CODE=YESI-FZCO`, `VITE_WMS_DEFAULT_WAREHOUSE=DXB-FC1` |
+| `VITE_*` on Vercel | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_WMS_TENANT_CODE=YESI-FZCO`, `VITE_WMS_DEFAULT_WAREHOUSE=DXB-FC1`, `VITE_WMS_ENABLE_DEMO_SEED=false` (all targets: production, preview, development) |
+| Vercel build command | `npm run build` (runs the secret gate + typecheck before every deploy) |
 
-`TELEGRAM_GATEWAY_TOKEN` and `WMS_ALLOWED_ORIGINS` are now set on the project, so
-the server half of phone sign-in is complete. One step remains, and it cannot be
-run from the coding sandbox because every route to `api.supabase.com` is
-firewalled there — it runs on the GitHub runner via
-`.github/workflows/deploy-edge-functions.yml`, or locally:
+All four gateway secrets are set on the project — `TELEGRAM_GATEWAY_TOKEN`,
+`WMS_ALLOWED_ORIGINS`, plus `WMS_METRICS_TOKEN` and `WMS_WEBHOOK_SECRET`
+(generated 2026-12-14; their only retrievable copy is the gitignored
+`.env.supabase-secrets`) — and **`wms-api` is deployed** on
+`soxaauqlzdjvalyllaxy` with `verify_jwt = false`, so `?action=health` and
+`?action=telegram_gateway` respond instead of returning 404 and the login
+page's Gateway channel is live. Re-verify after every change with the four
+calls in `docs/TELEGRAM-GATEWAY-AUTH.md` §4; the health response must report
+`version 3.1.0` with `metrics_auth: enabled` and `webhook_auth: enabled`.
 
-**No edge function exists on `soxaauqlzdjvalyllaxy` yet**, so `?action=health`
-and `?action=telegram_gateway` return 404 and the login page reports the Gateway
-channel as unavailable (it falls back to password / e-mail OTP / bot OTP, which
-are live). The deploy needs egress to `api.supabase.com`, which the coding
-sandbox does not have; it therefore runs on the GitHub runner. See
-`docs/TELEGRAM-GATEWAY-AUTH.md` §4 for both paths and the four verification
-calls to make afterwards.
+Every later deploy runs through `.github/workflows/deploy-edge-functions.yml`
+(needs the repository secret `SUPABASE_ACCESS_TOKEN`) or, from a machine that
+can reach `api.supabase.com`, `npx supabase functions deploy wms-api
+--no-verify-jwt --use-api` with the working directory `WMS-BACK/`.
 
 Password, e-mail OTP, Telegram bot OTP, bootstrap and 2FA sign-in are unaffected
 by those three steps: they talk to Postgres RPCs directly and are already live.
