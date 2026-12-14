@@ -83,7 +83,7 @@
   <div class="meta">
     <b>Audience</b> — warehouse supervisors, operators, shift leads, integration engineers, auditors<br>
     <b>Companion document</b> — YESI-WMS Developer &amp; Admin Security Protocol (docs/YESI-WMS-Security-Protocol.pdf)<br>
-    <b>Source of truth</b> — README.md, docs/ARCHITECTURE-AND-OPERATIONS.md, docs/WORKFLOW-AND-DEVELOPER-CATALOG.md, src/lib/{lifecycle,allocation,stockBalances,marketplace/*}.ts<br>
+    <b>Source of truth</b> — README.md, docs/ARCHITECTURE-AND-OPERATIONS.md, docs/WORKFLOW-AND-DEVELOPER-CATALOG.md, WMS-FRONT/src/lib/{lifecycle,allocation,stockBalances,marketplace/*}.ts<br>
     <b>Generated</b> — <span id="gen-date"></span> · catalog:pdf pipeline (scripts/generate_pdfs.mjs)
   </div>
 </div>
@@ -153,7 +153,7 @@ both keyed by a deterministic idempotency key, so a replayed scan or a retried s
 </div>
 
 <table>
-  <tr><th style="width:8mm;">#</th><th style="width:34mm;">Step</th><th>Local edge function (src/lib)</th><th>Cloud RPC (Supabase)</th><th>Hard guardrail</th></tr>
+  <tr><th style="width:8mm;">#</th><th style="width:34mm;">Step</th><th>Local edge function (WMS-FRONT/src/lib)</th><th>Cloud RPC (Supabase)</th><th>Hard guardrail</th></tr>
   <tr><td>1</td><td><b>Inbound receiving (GRN)</b></td><td><code>lifecycle.receiveInboundTransactional</code></td><td><code>wms_receive_inbound_grn</code> (14 args)</td><td>Receiving <b>never</b> increments allocatable stock; it lands as QC-held inbound rows + directed putaway task</td></tr>
   <tr><td>2</td><td><b>QC inspection</b></td><td><code>lifecycle.createQcHoldTransactional</code> · <code>dispositionQcHoldTransactional</code></td><td><code>wms_release_qc_hold</code> (supervisor/admin)</td><td>Failed QC freezes the lot into quarantine; release requires role + reason</td></tr>
   <tr><td>3</td><td><b>Directed putaway</b></td><td><code>lifecycle.completePutawayTransactional</code></td><td><code>wms_complete_putaway_task</code></td><td>Blocked unless QC = <code>passed</code>/<code>released</code> (<code>QC_CHECKPOINT_BLOCKED</code>); bin scan must match the task</td></tr>

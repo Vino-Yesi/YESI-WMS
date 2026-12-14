@@ -30,10 +30,10 @@ PWA service worker is **enabled** for plain web builds (not for Tauri).
 
 | Path | Purpose |
 |------|---------|
-| `src-tauri/tauri.conf.json` | Product **Yesi-WMS Lite** `1.2.0`, id `com.yesi.lite-wms` |
-| `src-tauri/Cargo.toml` | Crate `yesi-lite-wms` + shell, dialog, fs, clipboard, log |
-| `src-tauri/capabilities/default.json` | Window, dialog save/open, fs, clipboard |
-| `src-tauri/icons/` | App icons (synced from web assets) |
+| `WMS-APP/src-tauri/tauri.conf.json` | Product **Yesi-WMS Lite** `1.2.0`, id `com.yesi.lite-wms` |
+| `WMS-APP/src-tauri/Cargo.toml` | Crate `yesi-lite-wms` + shell, dialog, fs, clipboard, log |
+| `WMS-APP/src-tauri/capabilities/default.json` | Window, dialog save/open, fs, clipboard |
+| `WMS-APP/src-tauri/icons/` | Native app icons |
 | `vite.config.ts` | **PWA plugin disabled** when `TAURI_ENV_*` is set |
 
 ### Commands
@@ -71,7 +71,7 @@ sudo apt install -y \
 ### Outputs after `npm run tauri:build`
 
 ```text
-src-tauri/target/release/bundle/
+WMS-APP/src-tauri/target/release/bundle/
   msi/ | nsis/     # Windows
   dmg/             # macOS
   deb/ | appimage/ # Linux

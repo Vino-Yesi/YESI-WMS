@@ -59,8 +59,8 @@
 
 | ID | Fix | Files |
 |----|-----|-------|
-| F-C1 | **Global resilience net** — `window.onerror` + `unhandledrejection` capture, 5-second dedupe, per-session cap, each event written to `auditLogs` and broadcast as a UI notification | `src/lib/resilience.ts`, `src/main.tsx`, `src/App.tsx` |
-| F-C2 | **Marketplace log retention + boot-time sweep** — `marketplaceSyncLogs` / `webhookEvents` / `marketplaceEvents` pruned (30-day default), sweep auto-runs once per 24 h at boot, not only from Guardian | `src/lib/maintenance.ts`, `src/main.tsx` |
+| F-C1 | **Global resilience net** — `window.onerror` + `unhandledrejection` capture, 5-second dedupe, per-session cap, each event written to `auditLogs` and broadcast as a UI notification | `WMS-FRONT/src/lib/resilience.ts`, `WMS-FRONT/src/main.tsx`, `WMS-FRONT/src/App.tsx` |
+| F-C2 | **Marketplace log retention + boot-time sweep** — `marketplaceSyncLogs` / `webhookEvents` / `marketplaceEvents` pruned (30-day default), sweep auto-runs once per 24 h at boot, not only from Guardian | `WMS-FRONT/src/lib/maintenance.ts`, `WMS-FRONT/src/main.tsx` |
 | F-C5 | **Bundle budget gate** — `npm run check:bundle` fails the build when any JS chunk or the total exceeds budget; wired into CI after both build steps | `scripts/check-bundle.mjs`, `.github/workflows/ci-cd.yml` |
 | F-C6 | **Release script + runbook** — one-command versioned release (gates → bump → tag → deploy commands); full deployment runbook | `scripts/release.sh`, `docs/DEPLOYMENT-RUNBOOK.md` |
 

@@ -8,7 +8,7 @@ document maps each remaining gap to its implementation and usage.
 ## Gap 3 — Page budget gate / pagination
 
 Oversized tables were the top jank source once real warehouse volumes land.
-`src/lib/useVirtualWindow.ts` provides `useVirtualWindow(totalRows, opts)` and a
+`WMS-FRONT/src/lib/useVirtualWindow.ts` provides `useVirtualWindow(totalRows, opts)` and a
 pure `computeWindow()` (unit-tested): a fixed-row-height windowing hook that
 keeps the DOM at ~dozens of rows regardless of data size.
 
@@ -19,7 +19,7 @@ keeps the DOM at ~dozens of rows regardless of data size.
 
 ## Gap 7 — i18n / RTL layer
 
-`src/lib/i18n.tsx`: three-language dictionary (EN default, RU, AR), `t()`
+`WMS-FRONT/src/lib/i18n.tsx`: three-language dictionary (EN default, RU, AR), `t()`
 translation with `{{var}}` interpolation, English fallback (missing key →
 English → key, never blank), and `I18nProvider` mirroring `<html lang>` +
 `<html dir>` so Arabic operators get a true RTL document.
@@ -34,11 +34,11 @@ English → key, never blank), and `I18nProvider` mirroring `<html lang>` +
 
 Two layers, both shipped:
 
-1. **CSS kill-switch** (`src/index.css`): the standard
+1. **CSS kill-switch** (`WMS-FRONT/src/index.css`): the standard
    `@media (prefers-reduced-motion: reduce)` block zeroes every
    animation/transition duration app-wide, plus the same block keyed on
    `html[data-reduced-motion='on']` for the explicit override.
-2. **JS layer** (`src/lib/motion.tsx`): `ReducedMotionProvider` subscribes live
+2. **JS layer** (`WMS-FRONT/src/lib/motion.tsx`): `ReducedMotionProvider` subscribes live
    to the OS media query, honors the stored override `yesi_reduced_motion_v1`
    (`system|on|off`), mirrors state to `<html data-reduced-motion>`, and
    provides `useReducedMotion()`, `motionDuration(reduced, base)` and the
@@ -49,7 +49,7 @@ than hard-coding transitions.
 
 ## Gap 9 — Barcode-first navigation
 
-`src/lib/barcodeNavigate.ts`: warehouse HID scanners "type" codes and usually
+`WMS-FRONT/src/lib/barcodeNavigate.ts`: warehouse HID scanners "type" codes and usually
 finish with Enter. One global listener (installed in `Layout.tsx`) buffers
 keystrokes **outside form fields**, recognizes the code, and routes the operator
 straight to the owning work surface:
@@ -74,7 +74,7 @@ focus. A toast (`code → destination`) confirms each routed scan.
 
 ## Gap 10 — Ghost-posting detection
 
-`src/lib/ghostPosting.ts` runs three offline checks around every manual stock
+`WMS-FRONT/src/lib/ghostPosting.ts` runs three offline checks around every manual stock
 posting in Inventory Hub (inline correction + bin/lot adjustment dialog):
 
 1. `negative_on_missing_dimension` — negative delta at a bin/lot with no stock
@@ -108,8 +108,8 @@ Wire it into CI/CD as a post-deploy step (e.g. after Vercel production promotion
 
 ## Tests
 
-- `src/__tests__/i18n.test.ts` — language resolution, direction, fallbacks, interpolation.
-- `src/__tests__/motion.test.tsx` — preference parsing, duration clamping, provider mirroring, primitive snapping.
-- `src/__tests__/barcode-navigate.test.ts` — recognizer table, safety guards, buffer core, DOM listener.
-- `src/__tests__/ghost-posting.test.ts` — all three detectors against a seeded ledger + audit trail.
-- `src/__tests__/virtual-window.test.ts` — window math (slicing, overscan, padding invariants).
+- `WMS-FRONT/src/__tests__/i18n.test.ts` — language resolution, direction, fallbacks, interpolation.
+- `WMS-FRONT/src/__tests__/motion.test.tsx` — preference parsing, duration clamping, provider mirroring, primitive snapping.
+- `WMS-FRONT/src/__tests__/barcode-navigate.test.ts` — recognizer table, safety guards, buffer core, DOM listener.
+- `WMS-FRONT/src/__tests__/ghost-posting.test.ts` — all three detectors against a seeded ledger + audit trail.
+- `WMS-FRONT/src/__tests__/virtual-window.test.ts` — window math (slicing, overscan, padding invariants).
