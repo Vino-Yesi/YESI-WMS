@@ -286,13 +286,17 @@ describe('gateway send + verify', () => {
 // ─── orchestrator ───────────────────────────────────────────────────────────
 
 describe('orchestrator channel choice', () => {
-  it('prefers bot chat, then e-mail, then gateway', () => {
+  it('prefers bot chat, then gateway, and never e-mail (Telegram-only)', () => {
     expect(
       pickChannelForUser({ username: 'a', hasTelegramLink: true, email: 'a@x.ae', phone: PHONE, gatewayAvailable: true }),
     ).toEqual({ channel: 'telegram', destination: 'a' });
+    // An address on file is not a delivery channel in v3.3.
+    expect(
+      pickChannelForUser({ username: 'a', hasTelegramLink: false, email: 'a@x.ae', phone: null, gatewayAvailable: true }),
+    ).toBeNull();
     expect(
       pickChannelForUser({ username: 'a', hasTelegramLink: false, email: 'a@x.ae', phone: PHONE, gatewayAvailable: true }),
-    ).toEqual({ channel: 'email', destination: 'a@x.ae' });
+    ).toEqual({ channel: 'gateway', destination: PHONE });
     expect(
       pickChannelForUser({ username: 'a', hasTelegramLink: false, email: null, phone: PHONE, gatewayAvailable: true }),
     ).toEqual({ channel: 'gateway', destination: PHONE });

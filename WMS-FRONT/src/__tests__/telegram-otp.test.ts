@@ -171,11 +171,19 @@ describe('otp engine', () => {
     expect(sentMessages).toHaveLength(1); // no second message actually sent
   });
 
-  it('rejects a 2FA send when the operator has no linked chat', async () => {
+  it('refuses a code send when the operator has no linked chat', async () => {
     await seedConfig();
     const res = await requestLoginOtp(USER);
     expect(res.sent).toBe(false);
-    expect(res.message).toMatch(/not fully configured/i);
+    expect(res.message).toMatch(/no telegram chat is linked/i);
+    expect(res.message).toMatch(/link chat/i); // tells the operator what to do
+  });
+
+  it('refuses a code send when the bot token is not sealed on this device', async () => {
+    // beforeEach clears preferences, so no bot token is sealed here
+    const res = await requestLoginOtp(USER);
+    expect(res.sent).toBe(false);
+    expect(res.message).toMatch(/not configured on this device/i);
   });
 });
 

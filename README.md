@@ -40,7 +40,7 @@ The root `package.json` and lockfile link the projects through common build/test
 | `audit` | Immutable audit log, system events, operational telemetry |
 | `reporting` | `v_wms_kpi_summary` (22 columns), `v_wms_users_safe`, `wms_system_metrics` |
 
-Schema history lives in `WMS-BACK/supabase/migrations/` as `001`…`009`; `008` (`20261114180000`) introduced the dimensional stock model, the leased outbox, command idempotency, the bootstrap/rotation RPCs and the telemetry table, and `009` (`20261209120000`) adds Telegram Gateway phone authentication (`wms_users.phone_number`, the request ledger and the enrolment/authorise/complete RPCs).
+Schema history lives in `WMS-BACK/supabase/migrations/` as `001`…`011`; `008` (`20261114180000`) introduced the dimensional stock model, the leased outbox, command idempotency, the bootstrap/rotation RPCs and the telemetry table, `009` (`20261209120000`) adds Telegram Gateway phone authentication (`wms_users.phone_number`, the request ledger and the enrolment/authorise/complete RPCs), `010` (`20261214183000`) fixes dispatch/reservation ordering, and `011` (`20261216120000`) repairs credential rotation for Telegram-only sign-in: `wms_assert_context` accepts a tenant-wide (NULL) warehouse so `wms_rotate_operator_password` stops raising `WAREHOUSE_REQUIRED`, and `wms_rotate_password_after_otp` clears a flagged credential for a Telegram-verified session.
 
 **Lifecycle RPCs** (`SECURITY DEFINER`, `FOR UPDATE` row locks, strictly idempotent):
 
@@ -153,18 +153,33 @@ These are deliberate, documented gaps rather than silent ones:
 - **No live carrier tracking feed.** The tracking view reconstructs a trail from this WMS's own dispatch ledger and states that no in-transit status is inferred.
 - **HSTS is inert on the container's plain-HTTP listener** and takes effect once TLS is terminated in front of it. `preload` is intentionally not enabled.
 
-## Sign-in (v3.2)
+## Sign-in (v3.3 — Telegram-only)
 
-The login screen is one surface with three ways in, all on the same session machinery
-(8-hour hashed token, device binding, lockout, audit):
+Sign-in has exactly one way in: the operator types a **login ID**, and a
+six-digit one-time code is delivered to their **linked Telegram account**. The
+password form and e-mail delivery were removed from the sign-in surface; every
+entry still runs on the same session machinery (8-hour hashed token, device
+binding, lockout, audit).
 
-| Method | How | Where the code comes from |
+| Step | How | Where the code comes from |
 |---|---|---|
-| **One-time code** (default) | operator types an e-mail, Telegram handle or phone number | Telegram **bot** DM, e-mail relay, or **Telegram Gateway** for a phone number |
-| **Username & password** | disclosure under the code form | credential + optional Telegram second factor |
-| **Bootstrap / rotate** | automatic first-run and forced-rotation modes | — |
+| **Login ID → code** (the only sign-in) | username, `@handle`, e-mail address or phone number — these *name* the operator | Telegram **bot** DM to the linked chat, or **Telegram Gateway** for an enrolled phone number (code lands in the Telegram app) |
+| **Bootstrap / rotate** | automatic first-run and forced-rotation modes — account lifecycle, not sign-in methods | — |
 
-### Telegram Gateway phone sign-in (v3.2)
+* **No linked Telegram account → no code.** The screen says exactly that and
+  points at User Management → *Link chat*; it never falls back to a password or
+  an e-mail address. The link is created per device (the chat id lives in the
+  device's IndexedDB next to the sealed bot token).
+* **No password form.** `loginDetailed()` still exists for tooling and tests,
+  but the login screen no longer exposes it.
+* **Mandatory rotation still works.** An operator flagged
+  `must_change_password` reaches **New password** after the code verifies; with
+  a Telegram-verified session no current password is demanded (migration `011`
+  adds `wms_rotate_password_after_otp` and un-breaks
+  `wms_rotate_operator_password`, which raised `WAREHOUSE_REQUIRED` on every
+  cloud call).
+
+### Telegram Gateway phone sign-in
 
 A phone number is verified by Telegram itself: `sendVerificationMessage` to
 `gatewayapi.telegram.org` delivers a code to the Telegram account registered on the

@@ -1366,10 +1366,16 @@ export async function rotateLocalPassword(
   username: string,
   currentPassword: string,
   newPassword: string,
+  /**
+   * `verifiedByTelegramOtp` — the pending rotation was authorised by a
+   * verified Telegram one-time code, which replaces the current-password check
+   * (Telegram-only sign-in never asks for a password).
+   */
+  opts?: { verifiedByTelegramOtp?: boolean },
 ): Promise<{ ok: true } | { ok: false; code: string; error: string }> {
   const user = await db.users.where('username').equalsIgnoreCase(username.trim()).first();
   if (!user || user.id == null) return { ok: false, code: 'USER_NOT_FOUND', error: 'Operator not found' };
-  if (!(await verifyPasswordLocal(currentPassword, user.password))) {
+  if (!opts?.verifiedByTelegramOtp && !(await verifyPasswordLocal(currentPassword, user.password))) {
     return { ok: false, code: 'CURRENT_PASSWORD_INVALID', error: 'Current password is incorrect' };
   }
   const strength = validatePasswordStrength(newPassword, user.username);
