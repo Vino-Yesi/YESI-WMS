@@ -1,33 +1,32 @@
 /**
- * OTP-first login orchestrator (v3.2).
+ * OTP-first login orchestrator (v3.3) — **Telegram-only sign-in**.
  *
- * The sign-in box takes ONE identifier — e-mail, Telegram handle, phone number
- * or plain username — and routes a 6-digit code to the delivery channel that
- * operator actually has:
+ * The sign-in box takes ONE login ID — plain username, @handle, e-mail address
+ * or phone number — and always routes the 6-digit code to **Telegram**:
  *
  *   resolution order
- *   ├─ e-mail identifier  → user whose `email` matches          → email channel
- *   ├─ @handle / username → telegramLinks registry + user match → telegram channel
- *   ├─ phone identifier   → user whose `phone` matches          → user's best channel
- *   └─ plain username     → user match                          → user's best channel
+ *   ├─ @handle / username / e-mail → operator match → linked Telegram chat (bot DM)
+ *   ├─ phone identifier            → enrolled number → Telegram Gateway (code lands
+ *   │                                in the Telegram app registered on that number)
+ *   └─ otherwise                   → NO_CHANNEL, with copy that says exactly what
+ *                                    an administrator has to link
  *
- * v3.2 adds the **Telegram Gateway** channel: a phone number can be verified
- * even when no operator record exists yet, because Gateway delivers the code to
- * the Telegram account registered on that number (no bot chat link needed). The
- * phone is bound to an operator only when an administrator has enrolled it
- * (`db.users.phone` or the Gateway enrolment record) — an unbound number that
- * proves itself is a *new device claim*, not a login, and is refused with a
- * clear reason instead of silently minting a session.
+ * There is no e-mail delivery and no password escape hatch any more: sign-in is
+ * Telegram-only, so an operator whose Telegram account is not linked receives
+ * nothing and is told precisely why. E-mail and phone *identifiers* are still
+ * accepted — they are ways to name the operator, not delivery channels.
  *
- * "best channel" = the linked Telegram chat when the bot is configured, else
- * the e-mail address on file, else the Gateway channel for the enrolled phone,
- * else NO_CHANNEL (the UI then offers the password path). Lockout state is
- * honoured — an account locked for failed password attempts cannot sidestep the
- * lock by requesting codes.
+ * v3.2's **Telegram Gateway** channel stays for enrolled phone numbers: the
+ * code is issued by Telegram itself and verified server-side. An unbound number
+ * that proves itself is a *new device claim*, not a login, and is refused with
+ * `PHONE_NOT_ENROLLED` instead of silently minting a session.
+ *
+ * Lockout state is honoured — an account locked for failed attempts cannot
+ * sidestep the lock by requesting codes.
  *
  * Pure resolution logic lives here; challenge storage/throttling stays in
- * telegram/otp.ts, Gateway state in telegram/gateway.ts, bot delivery in
- * telegram/bot.ts and e-mail delivery in email.ts.
+ * telegram/otp.ts, Gateway state in telegram/gateway.ts and bot delivery in
+ * telegram/bot.ts.
  */
 
 import { db } from '@/lib/db';
@@ -36,7 +35,6 @@ import { getTelegramLink } from '@/lib/telegram/bot';
 import {
   activeOtpChannel,
   isOtpRateLimited,
-  requestEmailLoginOtp,
   requestLoginOtp,
 } from '@/lib/telegram/otp';
 import {
@@ -77,9 +75,8 @@ export type OtpRequestOutcome =
       username: string;
       channel: OtpChannel;
       maskedDestination: string;
+      /** operator-facing copy: where the code was delivered */
       message: string;
-      /** DEV echo of the code (dev builds without an e-mail relay only) */
-      devCode?: string;
       /**
        * v3.2 — Gateway request id. Not a secret: it is the handle Telegram uses
        * to check the code, and the login session keeps it so verification can
@@ -122,21 +119,18 @@ interface ChannelUser {
 }
 
 /**
- * Pure channel preference for a resolved user (unit-testable).
+ * Pure channel preference for a resolved operator (unit-testable).
  *
- * Order: linked bot chat → e-mail on file → enrolled phone through the Telegram
- * Gateway. The Gateway branch is only offered when the platform can actually
- * deliver (`gatewayAvailable`, resolved by the caller) so we never promise a
- * code path that will fail.
+ * Sign-in is Telegram-only: the linked bot chat wins, an enrolled phone
+ * number falls back to the Telegram Gateway (both deliver inside Telegram).
+ * An operator with neither gets `null` → `NO_CHANNEL`, and the login screen
+ * says which link is missing instead of offering another way in.
  */
 export function pickChannelForUser(
   user: ChannelUser & { hasTelegramLink: boolean; gatewayAvailable?: boolean },
 ): { channel: OtpChannel; destination: string } | null {
   if (user.hasTelegramLink) {
     return { channel: 'telegram', destination: user.username };
-  }
-  if (user.email) {
-    return { channel: 'email', destination: user.email };
   }
   const e164 = user.phone ? toE164(user.phone) : null;
   if (e164 && user.gatewayAvailable) {
@@ -175,7 +169,8 @@ export async function resolveOtpTarget(
     const needle = classified.email;
     const user = allUsers.find((u) => (u.email ?? '').toLowerCase() === needle);
     if (!user) return { reason: 'IDENTIFIER_UNKNOWN' };
-    return finishTarget(user, { channel: 'email', destination: classified.email }, await getTelegramLink(user.username) !== null);
+    // The address only NAMES the operator — the code still goes to Telegram.
+    return finishTarget(user, null, (await getTelegramLink(user.username)) !== null, await isGatewayAvailable());
   }
 
   if (classified.kind === 'phone') {
@@ -186,13 +181,9 @@ export async function resolveOtpTarget(
     const user = allUsers.find((u) => (u.phone ?? '').replace(/\D/g, '') === digits);
     if (user) {
       const hasLink = (await getTelegramLink(user.username)) !== null;
-      // An enrolled operator whose number is verifiable gets the Gateway channel
-      // when neither a bot chat nor an e-mail is on file.
-      const forced =
-        !hasLink && !user.email && e164 && gatewayAvailable
-          ? ({ channel: 'gateway', destination: e164 } as const)
-          : null;
-      return finishTarget(user, forced, hasLink, gatewayAvailable);
+      // Telegram-only delivery: the linked bot chat first, otherwise the
+      // enrolled number through the Gateway — both land inside Telegram.
+      return finishTarget(user, null, hasLink, gatewayAvailable);
     }
 
     // No operator carries this number. Gateway can still prove control of it —
@@ -218,7 +209,7 @@ export async function resolveOtpTarget(
 export async function requestLoginCode(identifier: string): Promise<OtpRequestOutcome> {
   const clean = identifier.trim();
   if (!clean) {
-    return { ok: false, code: 'IDENTIFIER_UNKNOWN', message: 'Enter your e-mail, Telegram handle or username.' };
+    return { ok: false, code: 'IDENTIFIER_UNKNOWN', message: 'Enter your login ID — username, @handle, e-mail or phone number.' };
   }
 
   // ── phone identifiers: the SERVER decides, so a fresh browser works ─────────
@@ -291,7 +282,7 @@ export async function requestLoginCode(identifier: string): Promise<OtpRequestOu
       return {
         ok: false,
         code: 'IDENTIFIER_UNKNOWN',
-        message: 'No operator matches that e-mail, Telegram handle or username.',
+        message: 'No operator matches that login ID.',
       };
     }
     if (target.reason === 'PHONE_NOT_ENROLLED') {
@@ -299,20 +290,19 @@ export async function requestLoginCode(identifier: string): Promise<OtpRequestOu
         ok: false,
         code: 'PHONE_NOT_ENROLLED',
         message:
-          'That number is not enrolled yet. Telegram Gateway can reach it, but an administrator must attach the number to an operator account first — or sign in with your password.',
+          'That number is not enrolled yet. Telegram can reach it, but an administrator must attach the number to an operator account first.',
       };
     }
     return {
       ok: false,
       code: 'NO_CHANNEL',
       message:
-        'This operator has no linked Telegram chat, e-mail or enrolled number for code delivery. Ask an administrator to link one, or sign in with your password.',
+        'This operator has no linked Telegram account for code delivery. Ask an administrator to link one in User Management.',
     };
   }
 
-  // Lockout is keyed by the OPERATOR username (same key space as the password
-  // path) — a lock earned by failed password attempts also blocks code requests,
-  // no matter which identifier the operator typed.
+  // Lockout is keyed by the OPERATOR username — a lock earned by failed sign-in
+  // attempts also blocks code requests, no matter which identifier was typed.
   const lock = await getLocalLockoutState(target.username);
   if (lock.lockedUntil > Date.now()) {
     const minsLeft = Math.max(1, Math.ceil((lock.lockedUntil - Date.now()) / 60_000));
@@ -352,11 +342,9 @@ export async function requestLoginCode(identifier: string): Promise<OtpRequestOu
     };
   }
 
-  const send =
-    target.channel === 'email'
-      ? await requestEmailLoginOtp(target.username, target.destination, target.displayName)
-      : await requestLoginOtp(target.username, target.displayName);
-
+  // Telegram-only: everything that is not a Gateway challenge goes out as a
+  // bot DM to the operator's linked chat.
+  const send = await requestLoginOtp(target.username, target.displayName);
   if (!send.sent) {
     return { ok: false, code: 'DELIVERY_FAILED', message: send.message };
   }
@@ -366,7 +354,6 @@ export async function requestLoginCode(identifier: string): Promise<OtpRequestOu
     channel: target.channel,
     maskedDestination: target.maskedDestination,
     message: send.message,
-    devCode: send.devCode,
   };
 }
 
@@ -446,12 +433,15 @@ export async function resendActiveLoginCode(username: string): Promise<OtpReques
   const user = (await db.users.toArray()).find((u) => u.username.toLowerCase() === username.toLowerCase());
   const gatewayAvailable = await isGatewayAvailable();
 
+  // One throttle for every channel: a resend inside the 30 s cooldown (or past
+  // the hourly cap) is RATE_LIMITED — never dressed up as a delivered code.
+  const rate = await isOtpRateLimited(username);
+  if (rate.limited) {
+    const waitS = Math.max(1, Math.ceil((rate.hourlyBlocked ? 3_600_000 : rate.waitMs) / 1000));
+    return { ok: false, code: 'RATE_LIMITED', message: `Please wait ${waitS}s before requesting another code.` };
+  }
+
   if (channel === 'gateway') {
-    const rate = await isOtpRateLimited(username);
-    if (rate.limited) {
-      const waitS = Math.max(1, Math.ceil((rate.hourlyBlocked ? 3_600_000 : rate.waitMs) / 1000));
-      return { ok: false, code: 'RATE_LIMITED', message: `Please wait ${waitS}s before requesting another code.` };
-    }
     const e164 = user?.phone ? toE164(user.phone) : null;
     if (!e164 || !gatewayAvailable) {
       return { ok: false, code: 'NO_CHANNEL', message: 'This number can no longer receive Gateway codes.' };
@@ -469,19 +459,8 @@ export async function resendActiveLoginCode(username: string): Promise<OtpReques
     };
   }
 
-  if (channel === 'email') {
-    const email = user?.email ?? '';
-    const send = await requestEmailLoginOtp(username, email, user?.displayName);
-    if (!send.sent) return { ok: false, code: 'DELIVERY_FAILED', message: send.message };
-    return {
-      ok: true,
-      username,
-      channel: 'email',
-      maskedDestination: maskDestination('email', email),
-      message: send.message,
-    };
-  }
-
+  // A live challenge left over from an older build (e-mail channel) falls
+  // through to the Telegram branch: sign-in is Telegram-only from here on.
   const send = await requestLoginOtp(username, user?.displayName);
   if (!send.sent) return { ok: false, code: 'DELIVERY_FAILED', message: send.message };
   return {

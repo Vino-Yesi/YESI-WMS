@@ -14,8 +14,7 @@
 
 import { db, logAction, upsertPreferenceByKey } from '@/lib/db';
 import { sha256Hex } from '@/lib/marketplace/vault';
-import { sendEmailOtpMail } from '@/lib/email';
-import { maskEmail, maskHandle, type OtpChannel } from '@/lib/otpChannels';
+import { maskHandle, type OtpChannel } from '@/lib/otpChannels';
 import { OTP_MAX_ATTEMPTS, OTP_MAX_PER_HOUR, OTP_SEND_COOLDOWN_MS, OTP_TTL_MS, getTelegramBotConfig, getTelegramLink, sendTelegramMessage } from './bot';
 
 export interface OtpSendResult {
@@ -23,8 +22,6 @@ export interface OtpSendResult {
   message: string;
   /** masked destination for the login screen hint */
   chatName?: string;
-  /** DEV/staging echo of the code when no e-mail relay is configured */
-  devCode?: string;
 }
 
 export interface OtpVerifyResult {
@@ -111,7 +108,14 @@ export async function requestLoginOtp(username: string, displayName?: string): P
   const config = await getTelegramBotConfig();
   const link = await getTelegramLink(username);
   if (!config || !link) {
-    return { sent: false, message: 'Telegram 2FA is not fully configured for this account.' };
+    // Sign-in is Telegram-only, so say precisely which half is missing instead
+    // of a vague "not configured" — the operator has no other way in.
+    return {
+      sent: false,
+      message: !config
+        ? 'Telegram sign-in is not configured on this device — an administrator must seal the bot token (User Management → Telegram 2FA).'
+        : `No Telegram chat is linked to ${username} — an administrator must link one (User Management → Link chat) before this account can sign in.`,
+    };
   }
 
   const code = generateOtp();
@@ -155,63 +159,6 @@ export async function requestLoginOtp(username: string, displayName?: string): P
   await db.otpChallenges.where('username').equals(username.toLowerCase()).modify({ lastSendStatus: 'send_failed' });
   await logAction('TELEGRAM_2FA_SEND_FAILED', `Delivery to ${link.chatName} failed: ${resp.description ?? 'unknown'}`, username);
   return { sent: false, message: `Telegram delivery failed: ${resp.description ?? 'unknown error'}`, chatName: link.chatName };
-}
-
-/**
- * v3.1 — e-mail channel sibling of requestLoginOtp: identical throttle,
- * challenge lifetime and verification semantics (verifyLoginOtp is shared),
- * only the transport differs. The plaintext code never touches IndexedDB.
- */
-export async function requestEmailLoginOtp(
-  username: string,
-  email: string,
-  displayName?: string,
-): Promise<OtpSendResult> {
-  const throttle = await isOtpRateLimited(username);
-  if (throttle.limited) {
-    const waitS = Math.max(1, Math.ceil((throttle.hourlyBlocked ? 3_600_000 : throttle.waitMs) / 1000));
-    return { sent: false, message: `Please wait ${waitS}s before requesting another code.` };
-  }
-
-  if (!email) {
-    return { sent: false, message: 'No e-mail address is linked to this account.' };
-  }
-
-  const code = generateOtp();
-  const codeHash = await sha256Hex(code);
-  const now = new Date();
-  const row = {
-    username: username.toLowerCase(),
-    codeHash,
-    createdAt: now.toISOString(),
-    expiresAt: new Date(now.getTime() + OTP_TTL_MS).toISOString(),
-    attempts: 0,
-    consumedAt: null,
-    lastSendStatus: 'sent',
-    channel: 'email' as OtpChannel,
-    destination: maskEmail(email),
-  };
-
-  const delivery = await sendEmailOtpMail({ to: email, code, displayName, username });
-  const sent = delivery.sent;
-
-  await db.transaction('rw', db.otpChallenges, async () => {
-    const existing = await db.otpChallenges.where('username').equals(username.toLowerCase()).first();
-    if (!sent && existing && existing.expiresAt > now.toISOString() && existing.lastSendStatus === 'sent') {
-      // keep the still-valid prior challenge so a retry isn't required
-    } else {
-      if (existing?.id != null) await db.otpChallenges.update(existing.id, row);
-      else await db.otpChallenges.add(row);
-    }
-  });
-
-  await markThrottle(username);
-  if (sent) {
-    await logAction('OTP_EMAIL_CODE_SENT', `Login code e-mailed to ${maskEmail(email)} for ${username}`, username);
-    return { sent: true, message: delivery.message, chatName: maskEmail(email), devCode: delivery.devCode };
-  }
-  await db.otpChallenges.where('username').equals(username.toLowerCase()).modify({ lastSendStatus: 'send_failed' });
-  return { sent: false, message: delivery.message || 'E-mail delivery failed.', chatName: maskEmail(email) };
 }
 
 /** Which channel carries the operator's live (unconsumed, unexpired) challenge? */

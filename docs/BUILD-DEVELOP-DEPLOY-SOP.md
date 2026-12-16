@@ -305,8 +305,11 @@ Every later deploy runs through `.github/workflows/deploy-edge-functions.yml`
 can reach `api.supabase.com`, `npx supabase functions deploy wms-api
 --no-verify-jwt --use-api` with the working directory `WMS-BACK/`.
 
-Password, e-mail OTP, Telegram bot OTP, bootstrap and 2FA sign-in are unaffected
+Telegram bot OTP, Telegram Gateway, bootstrap and rotation sign-in are unaffected
 by those three steps: they talk to Postgres RPCs directly and are already live.
+Sign-in is Telegram-only as of v3.3 — the password form and e-mail delivery were
+removed from the login screen — and migration `011` (rotation repair) is applied
+with the rest of `WMS-BACK/supabase/migrations/`.
 
 #### 3.5.2 Pilot real-world test data & accounts (seeded 2026-12-14)
 

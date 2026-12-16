@@ -92,7 +92,15 @@ export interface LoginOutcome {
     | 'TENANT_REQUIRED'
     | 'PASSWORD_CHANGE_REQUIRED'
     | 'BOOTSTRAP_REQUIRED'
-    | 'OTP_REQUIRED';
+    /** a code was (re)sent and is awaiting verification */
+    | 'OTP_REQUIRED'
+    /** the code could not be sent — `message` says why (Telegram-only delivery) */
+    | 'DELIVERY_FAILED'
+    | 'RATE_LIMITED'
+    | 'NO_CHANNEL'
+    | 'IDENTIFIER_UNKNOWN'
+    | 'PHONE_NOT_ENROLLED'
+    | 'INVALID_PHONE';
   message?: string;
   lockedUntil?: string;
   remainingAttempts?: number;
@@ -230,7 +238,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
    * `must_change_password`. It is held here instead of being promoted to a live
    * session, so the operator can rotate it before touching floor data.
    */
-  const [pendingRotation, setPendingRotation] = useState<{ user: AuthUser; sessionToken: string | null } | null>(null);
+  /**
+   * `viaOtp` marks a rotation whose identity was already proved by a verified
+   * Telegram one-time code: the operator has no current password to type, so
+   * the rotation is authorised by the pending OTP session instead.
+   */
+  const [pendingRotation, setPendingRotation] = useState<{
+    user: AuthUser;
+    sessionToken: string | null;
+    viaOtp?: boolean;
+  } | null>(null);
   // v1.7 — Telegram second factor: credentials verified, session withheld until the bot code checks out.
   const [pendingOtp, setPendingOtp] = useState<{ user: AuthUser; sessionToken: string | null } | null>(null);
   /** v3.1 — OTP-first login awaiting code verification (no password involved). */
@@ -469,7 +486,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const send = await requestLoginOtp(pendingOtp.user.username, pendingOtp.user.displayName);
     if (!send.sent) {
       setLastAuthError(send.message);
-      return { ok: false, code: 'OTP_REQUIRED', message: send.message };
+      // Failure must NOT masquerade as OTP_REQUIRED: the login screen keys its
+      // "code sent" state off that code and would swallow the error.
+      return { ok: false, code: 'DELIVERY_FAILED', message: send.message };
     }
     setLastAuthError(null);
     return { ok: false, code: 'OTP_REQUIRED', message: send.message };
@@ -627,7 +646,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await saveLocalLockoutState(resolvedUser.username, { count: 0, lockedUntil: 0 });
 
       if (resolvedUser.mustChangePassword) {
-        setPendingRotation({ user: resolvedUser, sessionToken: cloudToken });
+        setPendingRotation({ user: resolvedUser, sessionToken: cloudToken, viaOtp: true });
         setActiveServerSessionToken(cloudToken);
         await logAction(
           'PASSWORD_ROTATION_REQUIRED',
@@ -662,7 +681,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const send = await resendActiveLoginCode(pendingOtpLogin.username);
     if (!send.ok) {
       setLastAuthError(send.message);
-      return { ok: false, code: 'OTP_REQUIRED', message: send.message };
+      // Propagate the real refusal (RATE_LIMITED / DELIVERY_FAILED / NO_CHANNEL
+      // …) so the screen can show it as an error instead of "a new code was
+      // sent".
+      return { ok: false, code: send.code, message: send.message };
     }
     setPendingOtpLogin({
       ...pendingOtpLogin,
@@ -1150,6 +1172,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
    * `must_change_password` flag and revokes other sessions); edge mode rotates
    * the local PBKDF2 hash. On success a pending operator is promoted to a live
    * session.
+   *
+   * Telegram-only sign-in: when the pending rotation was established by a
+   * verified one-time code (`viaOtp`), there is no current password to type —
+   * the code was the proof of identity. Cloud then uses the OTP-backed
+   * `wms_rotate_password_after_otp` RPC (migration 011) when a server session
+   * exists, and otherwise the rotation completes against the local credential
+   * instead of dead-ending on "current password is incorrect".
    */
   const rotatePassword = useCallback(
     async (input: { currentPassword: string; newPassword: string; username?: string }): Promise<RotatePasswordResult> => {
@@ -1159,35 +1188,58 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       const strength = validatePasswordStrength(input.newPassword, targetUser);
       if (!strength.ok) return { ok: false, code: strength.code, message: strength.error };
-      if (input.newPassword === input.currentPassword) {
+      if (input.currentPassword && input.newPassword === input.currentPassword) {
         return { ok: false, code: 'PASSWORD_UNCHANGED', message: 'The new password must differ from the current one' };
       }
 
+      // Identity was proved by the Telegram code, not by a password: nothing
+      // below may demand the current credential again.
+      const otpVerified = Boolean(pendingRotation?.viaOtp) && !input.currentPassword.trim();
+
       if (isSupabaseConfigured && (typeof navigator === 'undefined' || navigator.onLine)) {
         const token = pendingRotation?.sessionToken ?? getActiveServerSessionToken();
-        if (!token) {
+        if (!token && !otpVerified) {
           return { ok: false, code: 'AUTH_REQUIRED', message: 'A signed session is required to rotate a cloud credential' };
         }
-        try {
-          const { data, error } = await supabase.rpc('wms_rotate_operator_password', {
-            p_session_token: token,
-            p_tenant_code: target.tenantCode,
-            p_target_username: targetUser,
-            p_new_password: input.newPassword,
-            p_current_password: input.currentPassword || null,
-            p_device_id: getDeviceId(),
-          });
-          if (error) return { ok: false, code: 'ROTATION_FAILED', message: error.message };
-          if (!data?.ok) {
-            return { ok: false, code: String(data?.code || 'ROTATION_FAILED'), message: String(data?.error || 'Rotation refused') };
+        if (token) {
+          try {
+            const { data, error } = otpVerified
+              ? await supabase.rpc('wms_rotate_password_after_otp', {
+                  p_session_token: token,
+                  p_tenant_code: target.tenantCode,
+                  p_new_password: input.newPassword,
+                  p_device_id: getDeviceId(),
+                })
+              : await supabase.rpc('wms_rotate_operator_password', {
+                  p_session_token: token,
+                  p_tenant_code: target.tenantCode,
+                  p_target_username: targetUser,
+                  p_new_password: input.newPassword,
+                  p_current_password: input.currentPassword || null,
+                  p_device_id: getDeviceId(),
+                });
+            if (error) {
+              // `wms_rotate_password_after_otp` ships with migration 011; until
+              // it is applied the RPC is missing. An OTP-verified rotation then
+              // falls back to the local credential rather than bricking sign-in.
+              if (!otpVerified) return { ok: false, code: 'ROTATION_FAILED', message: error.message };
+            } else if (!data?.ok && !(otpVerified && String(data?.code) === 'ROTATION_NOT_REQUIRED')) {
+              return {
+                ok: false,
+                code: String(data?.code || 'ROTATION_FAILED'),
+                message: String(data?.error || 'Rotation refused'),
+              };
+            }
+          } catch {
+            // Offline mid-rotation: fall through to the local hash update so the
+            // operator is never locked out of the floor terminal.
           }
-        } catch {
-          // Offline mid-rotation: fall through to the local hash update so the
-          // operator is never locked out of the floor terminal.
         }
       }
 
-      const local = await rotateLocalPassword(targetUser, input.currentPassword, input.newPassword);
+      const local = await rotateLocalPassword(targetUser, input.currentPassword, input.newPassword, {
+        verifiedByTelegramOtp: otpVerified,
+      });
       if (!local.ok && !isSupabaseConfigured) {
         return { ok: false, code: local.code, message: local.error };
       }

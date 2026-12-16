@@ -12,27 +12,26 @@ available screens depend on your assigned role and permissions.
    `vinoth` and e-mail `vinoth@yesi.ae`; confirm or change those values before
    creating the first administrator. Choose a unique username
    and a strong password. Passwords must be at least 10 characters and meet at
-   least three of these groups: lowercase, uppercase, number, and symbol. Add
-   an e-mail address if the account should receive e-mail sign-in codes. This
+   least three of these groups: lowercase, uppercase, number, and symbol. This
    one-time setup closes after the first administrator is created.
-3. **Existing account:** enter your e-mail, Telegram handle, phone number, or
-   username on the sign-in page and select **Get code**. Enter the six-digit
-   code sent to the contact method linked to your account, then select
-   **Verify & continue**. If your account has no usable code-delivery contact,
-   choose **Sign in with username & password** instead.
-4. On the password form, enter your username (or registered e-mail) and
-   password. Choose the correct
-   warehouse scope if the selector is shown, then select **Sign in**.
-5. If prompted to rotate a first-run or legacy password, set and confirm a new
-   password before continuing. There are no default production credentials;
-   ask your administrator to provision or reset an account if you do not have
-   a credential.
+3. **Existing account — Telegram only:** enter your login ID (username,
+   `@handle`, e-mail address or phone number) on the sign-in page and select
+   **Get code**. The six-digit code is delivered to the Telegram account linked
+   to your account — open the YESI-WMS bot chat in Telegram — then select
+   **Verify & continue**. There is no password form: if your account has no
+   linked Telegram chat, the screen says so and asks you to have an
+   administrator link one (User Management → *Link chat*).
+4. If prompted to rotate a first-run or legacy password, set and confirm a new
+   password before continuing. Sign-in itself never asks for a password; the
+   new credential only backs the offline copy of your account. There are no
+   default production credentials — ask your administrator to provision or
+   reset an account if you cannot receive Telegram codes.
 
-The password field is intentionally never pre-populated or seeded. The first
-administrator must choose a private password during bootstrap. To use e-mail
-codes in production, the administrator must configure the HTTPS OTP e-mail
-relay (`VITE_OTP_EMAIL_RELAY_URL`) on the deployment; without it, use Telegram
-codes or the username-and-password option.
+The first administrator must choose a private password during bootstrap, and
+the login screen never pre-populates or seeds a credential. Codes are delivered
+by Telegram only: the administrator must configure the Telegram bot token
+(User Management → Telegram 2FA) and link each operator's chat before that
+operator can sign in.
 
 ## 2. Check your operating context
 

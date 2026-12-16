@@ -77,7 +77,8 @@ login is refused with `PHONE_NOT_ENROLLED` and the reason is shown.
    to E.164, enforces one number per operator per tenant, and writes a
    `USER_PHONE_ENROLLED` audit row.
 4. **Revoke live code** kills a verification already in flight; **Remove** clears
-   the enrolment (the operator falls back to bot/e-mail/password).
+   the enrolment (the operator then needs a linked bot chat to receive codes —
+   sign-in is Telegram-only).
 
 **SQL** — same operations, useful for provisioning scripts:
 
@@ -283,9 +284,10 @@ audit row with the masked number and the request id.
   binding, `code_valid` versus every failure status, transport failure never
   passing, revoke, `checkSendAbility` probe, channel preference order, and the
   "proven but unenrolled number is not a login" rule.
-* `WMS-FRONT/src/__tests__/login-page.test.tsx` — 4 tests guarding the reference login
-  surface (brand, single identifier field, `Get code` action, password escape
-  hatch, phone validation before any network call, local brand asset).
+* `WMS-FRONT/src/__tests__/login-page.test.tsx` — 5 tests guarding the reference login
+  surface (brand, single login-ID field, `Get code` action, Telegram-only
+  delivery with no password form anywhere, phone validation before any network
+  call, local brand asset).
 
 Run them with:
 

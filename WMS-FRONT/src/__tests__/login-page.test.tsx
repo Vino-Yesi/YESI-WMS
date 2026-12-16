@@ -1,7 +1,10 @@
 /**
- * Login surface suite (v3.2) — renders the real page and asserts the approved
- * reference structure is intact: brand lockup, single identifier field, the
- * "Get code" primary action, the password escape hatch and the brand asset.
+ * Login surface suite (v3.3) — renders the real page and asserts the approved
+ * reference structure is intact: brand lockup, single login-ID field, the
+ * "Get code" primary action, Telegram-only delivery copy and the brand asset.
+ *
+ * Sign-in is Telegram-only: there is deliberately NO password form and no
+ * e-mail delivery on this screen.
  */
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -60,7 +63,7 @@ async function renderLogin(): Promise<HTMLElement> {
   const { db } = await import('@/lib/db');
   const hasUsers = (await db.users.count()) > 0;
   const readySelector = hasUsers
-    ? 'input[placeholder="Email, Telegram or phone number"]'
+    ? 'input[placeholder="Login ID (username, @handle or phone)"]'
     : 'input[placeholder="floor.admin"]';
   const container = document.createElement('div');
   document.body.appendChild(container);
@@ -112,35 +115,44 @@ describe('login page', () => {
     expect(el.textContent).toContain('Log in');
     expect(el.querySelector('h1')?.textContent).toBe('YESI-WMS');
 
-    const input = el.querySelector<HTMLInputElement>('input[placeholder="Email, Telegram or phone number"]');
+    const input = el.querySelector<HTMLInputElement>('input[placeholder="Login ID (username, @handle or phone)"]');
     expect(input).not.toBeNull();
-    expect(input?.getAttribute('aria-label')).toBe('Email, Telegram or phone number');
+    expect(input?.getAttribute('aria-label')).toBe('Login ID (username, @handle or phone)');
     expect(input?.value).toBe('');
 
     const submit = el.querySelector<HTMLButtonElement>('button[type="submit"]');
     expect(submit?.textContent?.toLowerCase()).toContain('get code');
 
-    // reference copy about the delivery channel
+    // reference copy about the delivery channel — Telegram only, no password
     expect(el.textContent).toContain('No password needed');
     expect(el.textContent).toMatch(/@[\w_]*WMS/i);
+    expect(el.textContent).toMatch(/linked Telegram account/i);
   });
 
-  it('offers the username & password escape hatch and switches to it', async () => {
+  it('is Telegram-only: no password form and no e-mail delivery anywhere', async () => {
     const el = await renderLogin();
+
+    // no escape hatch into a password form
     const escape = Array.from(el.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('username & password'),
+      /username & password/i.test(b.textContent ?? ''),
     );
-    expect(escape).toBeTruthy();
-    escape!.click();
-    await new Promise((r) => setTimeout(r, 30));
-    const passwordInput = el.querySelector<HTMLInputElement>('input[autocomplete="current-password"]');
-    expect(passwordInput).not.toBeNull();
-    expect(el.querySelector('select')).not.toBeNull(); // warehouse scope
+    expect(escape, 'the password escape hatch must be gone').toBeFalsy();
+    expect(el.querySelector('input[autocomplete="current-password"]')).toBeNull();
+    expect(el.querySelector('input[type="password"]')).toBeNull();
+
+    // asking for a code for an operator without a linked Telegram account must
+    // fail with Telegram guidance, never with an e-mail/password fallback
+    const input = el.querySelector<HTMLInputElement>('input[placeholder="Login ID (username, @handle or phone)"]')!;
+    typeInto(input, 'floor.op');
+    el.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    await new Promise((r) => setTimeout(r, 60));
+    expect(el.textContent).toMatch(/linked Telegram account|Telegram/i);
+    expect(el.textContent).not.toMatch(/sign in with your password|by e-mail/i);
   });
 
   it('refuses an invalid phone number before any delivery attempt', async () => {
     const el = await renderLogin();
-    const input = el.querySelector<HTMLInputElement>('input[placeholder="Email, Telegram or phone number"]')!;
+    const input = el.querySelector<HTMLInputElement>('input[placeholder="Login ID (username, @handle or phone)"]')!;
     typeInto(input, '+971 52 44');
     await new Promise((r) => setTimeout(r, 20));
     el.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
@@ -192,7 +204,7 @@ describe('login page', () => {
       ),
     ).toBe(true);
 
-    // ── sign-in mode: identifier-first, with the password escape hatch ─────────
+    // ── sign-in mode: identifier-first and Telegram-only ──────────────────────
     for (const root of roots.splice(0)) root.unmount();
     document.body.innerHTML = '';
     await db.users.add({
@@ -208,22 +220,17 @@ describe('login page', () => {
     expect(signInView.querySelector('h2')?.textContent).toMatch(/Log in/i);
     expect(signInView.querySelector('input[autocomplete="username"]')).not.toBeNull();
 
-    const escape = Array.from(signInView.querySelectorAll('button')).find((b) =>
-      /username & password/i.test(b.textContent ?? ''),
-    );
-    expect(escape, 'identifier step must offer the password escape hatch').toBeTruthy();
-    escape!.click();
-    await new Promise((r) => setTimeout(r, 30));
-
-    expect(
-      signInView.querySelector('input[autocomplete="current-password"]'),
-      'password step must expose the field the spec fills',
-    ).not.toBeNull();
+    // Telegram-only: no password form, no escape hatch, one primary action.
+    expect(signInView.querySelector('input[autocomplete="current-password"]')).toBeNull();
     expect(
       Array.from(signInView.querySelectorAll('button')).some((b) =>
-        /^Sign in$/i.test((b.textContent ?? '').trim()),
+        /username & password/i.test(b.textContent ?? ''),
       ),
-      'password step must have an exact "Sign in" button',
+      'the sign-in step must not offer a password escape hatch',
+    ).toBe(false);
+    expect(
+      Array.from(signInView.querySelectorAll('button')).some((b) => /get code/i.test(b.textContent ?? '')),
+      'the primary action stays "Get code"',
     ).toBe(true);
   });
 

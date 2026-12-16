@@ -121,7 +121,7 @@ async function renderLogin(): Promise<HTMLElement> {
   );
   for (
     let attempt = 0;
-    attempt < 500 && !container.querySelector('input[placeholder="Email, Telegram or phone number"]');
+    attempt < 500 && !container.querySelector('input[placeholder="Login ID (username, @handle or phone)"]');
     attempt++
   ) {
     await new Promise((r) => setTimeout(r, 10));
@@ -175,7 +175,7 @@ describe('phone sign-in end to end', () => {
   it('sends a Gateway code to an enrolled number and signs the operator in', async () => {
     const el = await renderLogin();
 
-    const input = el.querySelector<HTMLInputElement>('input[placeholder="Email, Telegram or phone number"]')!;
+    const input = el.querySelector<HTMLInputElement>('input[placeholder="Login ID (username, @handle or phone)"]')!;
     typeInto(input, PHONE);
     await settle(20);
 
@@ -214,12 +214,12 @@ describe('phone sign-in end to end', () => {
     expect(actions).toContain('LOGIN_OTP_SUCCESS');
 
     // the session was minted: the sign-in surface is gone (Navigate to "/")
-    expect(el.querySelector('input[placeholder="Email, Telegram or phone number"]')).toBeNull();
+    expect(el.querySelector('input[placeholder="Login ID (username, @handle or phone)"]')).toBeNull();
   });
 
   it('rejects a wrong code without minting a session', async () => {
     const el = await renderLogin();
-    typeInto(el.querySelector<HTMLInputElement>('input[placeholder="Email, Telegram or phone number"]')!, PHONE);
+    typeInto(el.querySelector<HTMLInputElement>('input[placeholder="Login ID (username, @handle or phone)"]')!, PHONE);
     await settle(20);
     el.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
     await settle(120);

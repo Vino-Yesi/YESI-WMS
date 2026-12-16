@@ -28,20 +28,23 @@ import {
 import { Navigate, useNavigate } from 'react-router-dom';
 
 /* ────────────────────────────────────────────────────────────────────────────
- * YESI-WMS sign-in (v3.2)
+ * YESI-WMS sign-in (v3.3 — Telegram-only)
  *
  * Pixel-faithful rebuild of the approved reference: full-bleed deep-forest
  * canvas, isometric 3D mark, gradient "YESI-WMS" wordmark, and one dark glass
- * card that carries a single identifier field, one primary action and a quiet
- * password escape hatch.
+ * card that carries a single login-ID field, one primary action and the
+ * six-digit code entry.
  *
- * Behind that surface every channel the platform supports is still reachable and
- * unchanged in behaviour:
- *   identifier → one-time code (Telegram bot DM, e-mail relay or Telegram
- *                Gateway for a phone number)
- *   password   → credential + optional Telegram second factor
- *   bootstrap  → first-run administrator creation
- *   rotate     → mandatory credential rotation
+ * Sign-in is Telegram-only: the operator types a login ID (username, @handle,
+ * e-mail address or phone number), the platform resolves the operator, and the
+ * one-time code is delivered to that operator's **linked Telegram account**
+ * (bot DM) — or, for an enrolled phone number, through the Telegram Gateway
+ * straight into the Telegram app. There is no password form and no e-mail
+ * delivery any more.
+ *
+ * Two system flows remain on the same card because they are not "ways in":
+ *   bootstrap → first-run administrator creation (runs once, then closes)
+ *   rotate    → a server-flagged credential must be replaced before floor use
  * ──────────────────────────────────────────────────────────────────────────── */
 
 // ─── backdrop ───────────────────────────────────────────────────────────────
@@ -380,7 +383,7 @@ function IdentifierIcon({ value }: { value: string }) {
   return <AtSign className="w-4 h-4 text-[#4ade80]/60" />;
 }
 
-type LoginMode = 'identifier' | 'code' | 'password' | 'twofactor' | 'bootstrap' | 'rotate';
+type LoginMode = 'identifier' | 'code' | 'bootstrap' | 'rotate';
 
 const DEFAULT_ADMIN_USERNAME = 'vinoth';
 const DEFAULT_ADMIN_EMAIL = 'vinoth@yesi.ae';
@@ -388,34 +391,27 @@ const DEFAULT_ADMIN_EMAIL = 'vinoth@yesi.ae';
 const HEADINGS: Record<LoginMode, string> = {
   identifier: 'Log in',
   code: 'Enter code',
-  password: 'Log in',
-  twofactor: 'Two-factor',
   bootstrap: 'First-run setup',
   rotate: 'New password',
 };
 
 export default function Login() {
   const {
-    loginDetailed,
     user,
     getBootstrapStatus,
     bootstrapFirstAdmin,
     rotatePassword,
-    verifyTelegramOtp,
-    resendTelegramOtp,
     requestOtpLogin,
     verifyOtpLogin,
     resendOtpLogin,
     cancelOtpLogin,
     pendingOtpLogin,
-    pendingOtpUser,
   } = useAuth();
   const navigate = useNavigate();
 
   const [mode, setMode] = useState<LoginMode>('identifier');
   const [identifier, setIdentifier] = useState('');
   const [code, setCode] = useState('');
-  const [devCode, setDevCode] = useState('');
   const [resendIn, setResendIn] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -423,7 +419,7 @@ export default function Login() {
   const [shake, setShake] = useState(false);
   const [codeHint, setCodeHint] = useState('');
 
-  // password / bootstrap / rotate state
+  // bootstrap / rotate state
   const [username, setUsername] = useState(DEFAULT_ADMIN_USERNAME);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -437,6 +433,11 @@ export default function Login() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
   const [rotateUser, setRotateUser] = useState('');
+  /**
+   * True when the mandatory rotation was reached through a verified Telegram
+   * code: the code already proved identity, so no current password is asked.
+   */
+  const [rotateViaOtp, setRotateViaOtp] = useState(false);
 
   // channel posture (what the platform can actually deliver right now)
   const [gatewayReady, setGatewayReady] = useState(false);
@@ -510,14 +511,7 @@ export default function Login() {
     setNotice('');
   };
 
-  const failOrNotice = useCallback(
-    (message: string) => {
-      fail(message);
-    },
-    [fail],
-  );
-
-  const isCodeEntry = mode === 'code' || mode === 'twofactor';
+  const isCodeEntry = mode === 'code';
   const codeLength = 6;
 
   // ─── one-time code handlers ───────────────────────────────────────────────
@@ -527,7 +521,7 @@ export default function Login() {
     resetFeedback();
     const clean = identifier.trim();
     if (!clean) {
-      fail('Enter your e-mail, Telegram handle or phone number.');
+      fail('Enter your login ID — username, @handle, e-mail or phone number.');
       return;
     }
     if (isPhoneIdentifier(clean) && !toE164(clean)) {
@@ -539,12 +533,11 @@ export default function Login() {
       const outcome = await requestOtpLogin(clean);
       if (outcome.ok) {
         setCodeHint(outcome.message);
-        setDevCode(outcome.devCode ?? '');
         setCode('');
         setMode('code');
         setResendIn(30);
       } else {
-        failOrNotice(outcome.message);
+        fail(outcome.message);
       }
     } catch {
       fail('Could not request a code. Please try again.');
@@ -572,6 +565,8 @@ export default function Login() {
         setCurrentPassword('');
         setPassword('');
         setConfirmPassword('');
+        // Reached through a verified Telegram code: no current password exists.
+        setRotateViaOtp(true);
         setNotice(outcome.message || 'Code verified — set a new password to continue.');
         setMode('rotate');
         return;
@@ -592,11 +587,13 @@ export default function Login() {
     try {
       const outcome = await resendOtpLogin();
       if (outcome.code === 'OTP_REQUIRED') {
+        // Only OTP_REQUIRED means "a new code is on its way" — anything else is
+        // a real refusal (rate limit, no linked Telegram, delivery failure)
+        // and must surface as an error instead of a fake confirmation.
         setCodeHint(outcome.message || 'A new code was sent.');
         setResendIn(30);
-        setDevCode('');
       } else {
-        fail(outcome.message || 'Could not resend.');
+        fail(outcome.message || 'Could not resend the code.');
       }
     } catch {
       fail('Could not resend — try again.');
@@ -610,79 +607,8 @@ export default function Login() {
     setMode('identifier');
     setCode('');
     setCodeHint('');
-    setDevCode('');
+    setRotateViaOtp(false);
     resetFeedback();
-  };
-
-  // ─── password path ────────────────────────────────────────────────────────
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    resetFeedback();
-    setLoading(true);
-    try {
-      const outcome = await loginDetailed(username.trim(), password, warehouseCode);
-      if (!outcome.ok) {
-        if (outcome.code === 'PASSWORD_CHANGE_REQUIRED') {
-          setRotateUser(outcome.pendingUser?.username || username.trim());
-          setCurrentPassword(password);
-          setPassword('');
-          setConfirmPassword('');
-          setMode('rotate');
-          setNotice(outcome.message || 'This credential must be rotated before use.');
-          return;
-        }
-        if (outcome.code === 'OTP_REQUIRED') {
-          setMode('twofactor');
-          setCode('');
-          setCodeHint(outcome.message || 'A one-time code was sent to your Telegram.');
-          setDevCode('');
-          setResendIn(30);
-          setPassword('');
-          return;
-        }
-        fail(outcome.message || 'Invalid credentials. Check username and password.');
-      } else {
-        navigate('/', { replace: true });
-      }
-    } catch {
-      fail('Login failed. Please try again.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleVerifyTwofactor = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    resetFeedback();
-    setLoading(true);
-    try {
-      const outcome = await verifyTelegramOtp(code);
-      if (outcome.ok) navigate('/', { replace: true });
-      else {
-        setCode('');
-        fail(outcome.message || 'Verification failed.');
-      }
-    } catch {
-      fail('Verification failed. Please try again.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleResendTwofactor = async () => {
-    if (resendIn > 0 || loading) return;
-    resetFeedback();
-    setLoading(true);
-    try {
-      const outcome = await resendTelegramOtp();
-      setCodeHint(outcome.message || 'A new code was sent.');
-      setResendIn(30);
-    } catch {
-      fail('Could not resend — try again.');
-    } finally {
-      setLoading(false);
-    }
   };
 
   // ─── bootstrap / rotate ───────────────────────────────────────────────────
@@ -741,8 +667,9 @@ export default function Login() {
         setPassword('');
         setConfirmPassword('');
         setCurrentPassword('');
+        setRotateViaOtp(false);
         setIdentifier(rotateUser.trim() || username.trim());
-        setNotice(`${result.message} Sign in with the new credential.`);
+        setNotice(`${result.message} Sign in with your login ID — the code goes to your Telegram.`);
       } else {
         fail(result.message);
       }
@@ -771,8 +698,8 @@ export default function Login() {
   const deliveryCaption = phoneTyped
     ? gatewayReady
       ? `Telegram Gateway will deliver the code to the Telegram account on that number${gatewaySender ? `, signed by @${gatewaySender}` : ''}.`
-      : 'Phone sign-in needs Telegram Gateway configured by an administrator — use your e-mail or Telegram handle instead.'
-    : `One-time code from ${botUsername ? `@${botUsername}` : '@Yesi_WMSBot'} on Telegram or by e-mail. No password needed.`;
+      : 'Phone sign-in needs Telegram Gateway configured by an administrator — link your Telegram account and use your login ID instead.'
+    : `A 6-digit code goes to your linked Telegram account (${botUsername ? `@${botUsername}` : '@Yesi_WMSBot'}). No password needed.`;
 
   return (
     <div className="relative min-h-[100dvh] w-full overflow-x-hidden overflow-y-auto bg-[#08130f]">
@@ -814,8 +741,8 @@ export default function Login() {
                       autoFocus
                       value={identifier}
                       onChange={(e) => setIdentifier(e.target.value)}
-                      placeholder="Email, Telegram or phone number"
-                      aria-label="Email, Telegram or phone number"
+                      placeholder="Login ID (username, @handle or phone)"
+                      aria-label="Login ID (username, @handle or phone)"
                       className={`${FIELD_CLASS} pr-11`}
                     />
                     <div className="absolute right-3.5 top-1/2 -translate-y-1/2">
@@ -830,20 +757,6 @@ export default function Login() {
                   <p className="text-[12px] leading-relaxed text-center text-white/40 px-1">
                     {deliveryCaption}
                   </p>
-
-                  <div className="pt-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        resetFeedback();
-                        setMode('password');
-                      }}
-                      className="mx-auto flex items-center justify-center gap-2 text-[12.5px] text-white/70 hover:text-white transition-colors py-1"
-                    >
-                      <KeyRound className="w-3.5 h-3.5" />
-                      Sign in with username &amp; password
-                    </button>
-                  </div>
                 </form>
               ) : (
                 <div className="space-y-3 text-center" role={bootstrapLoadError ? 'alert' : 'status'}>
@@ -870,29 +783,18 @@ export default function Login() {
 
             {/* ── code entry ─────────────────────────────────────────────── */}
             {isCodeEntry && (
-              <form
-                onSubmit={mode === 'code' ? handleVerifyCode : handleVerifyTwofactor}
-                className="space-y-4"
-              >
+              <form onSubmit={handleVerifyCode} className="space-y-4">
                 <div className="rounded-xl border border-[#34d399]/20 bg-[#10b981]/[0.07] px-4 py-3">
                   <p className="flex items-center gap-2 text-[12px] font-medium text-[#d8fbe9]">
-                    {pendingOtpLogin?.channel === 'email' ? (
-                      <Mail className="w-3.5 h-3.5 shrink-0 text-[#4ade80]" />
-                    ) : pendingOtpLogin?.channel === 'gateway' ? (
+                    {pendingOtpLogin?.channel === 'gateway' ? (
                       <Smartphone className="w-3.5 h-3.5 shrink-0 text-[#4ade80]" />
                     ) : (
                       <Send className="w-3.5 h-3.5 shrink-0 text-[#4ade80]" />
                     )}
-                    {mode === 'code'
-                      ? `Code sent via ${channelLabel(pendingOtpLogin?.channel ?? 'telegram')}`
-                      : 'Telegram one-time code required'}
+                    {`Code sent via ${channelLabel(pendingOtpLogin?.channel ?? 'telegram')}`}
                   </p>
                   <p className="mt-1 text-[11px] text-white/50">
-                    {mode === 'code'
-                      ? `Destination: ${pendingOtpLogin?.maskedDestination ?? '—'}`
-                      : pendingOtpUser
-                        ? `Operator: ${pendingOtpUser.username}`
-                        : 'Check your Telegram chat.'}
+                    {`Destination: ${pendingOtpLogin?.maskedDestination ?? 'your linked Telegram account'}`}
                   </p>
                   {codeHint && <p className="mt-1.5 text-[11px] text-white/35">{codeHint}</p>}
                 </div>
@@ -910,19 +812,13 @@ export default function Login() {
                   <span>{codeLength} digits · valid 5 minutes</span>
                   <button
                     type="button"
-                    onClick={mode === 'code' ? handleResendCode : handleResendTwofactor}
+                    onClick={handleResendCode}
                     disabled={resendIn > 0 || loading}
                     className="text-[#4ade80] hover:text-[#86efac] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                   >
                     {resendIn > 0 ? `Resend in ${resendIn}s` : 'Resend code'}
                   </button>
                 </div>
-
-                {devCode && (
-                  <p role="note" className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200 font-mono">
-                    DEV echo — code: {devCode}
-                  </p>
-                )}
 
                 <Feedback notice={notice} error={error} />
 
@@ -941,87 +837,11 @@ export default function Login() {
                   className="mx-auto flex items-center gap-1.5 text-[11.5px] text-white/45 hover:text-white/80 transition-colors"
                 >
                   <ArrowLeft className="w-3 h-3" />
-                  {mode === 'twofactor' ? 'Back to sign-in' : 'Use a different account'}
+                  Use a different login ID
                 </button>
               </form>
             )}
 
-            {/* ── password ───────────────────────────────────────────────── */}
-            {mode === 'password' && (
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div>
-                  <FieldLabel>Username or email</FieldLabel>
-                  <input
-                    type="text"
-                    autoComplete="username"
-                    autoFocus
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder="Username or email"
-                    className={`${FIELD_CLASS} font-mono`}
-                  />
-                </div>
-                <div>
-                  <FieldLabel>Password</FieldLabel>
-                  <div className="relative">
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      autoComplete="current-password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className={`${FIELD_CLASS} pr-11`}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((v) => !v)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-white/30 hover:text-white/70 transition-colors"
-                      tabIndex={-1}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  </div>
-                </div>
-                <div>
-                  <FieldLabel>Warehouse facility</FieldLabel>
-                  <select
-                    value={warehouseCode}
-                    onChange={(e) => setWarehouseCode(e.target.value)}
-                    className={`${FIELD_CLASS} py-3 text-xs font-mono`}
-                  >
-                    {warehouseOptions.map((w) => (
-                      <option key={w.code} value={w.code} className="bg-[#0a1712]">
-                        {w.code} — {w.name}
-                      </option>
-                    ))}
-                    {warehouses.length > 0 && !warehouses.some((w) => w.code === warehouseCode) && (
-                      <option value={warehouseCode} className="bg-[#0a1712]">
-                        {warehouseCode} — (configured default)
-                      </option>
-                    )}
-                  </select>
-                </div>
-
-                <Feedback notice={notice} error={error} />
-
-                <PrimaryButton loading={loading} disabled={!password || !username}>
-                  {loading ? 'Authenticating…' : 'Sign in'}
-                </PrimaryButton>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetFeedback();
-                    setMode('identifier');
-                  }}
-                  className="mx-auto flex items-center gap-1.5 text-[11.5px] text-white/45 hover:text-white/80 transition-colors"
-                >
-                  <ArrowLeft className="w-3 h-3" />
-                  Back to one-time code
-                </button>
-              </form>
-            )}
 
             {/* ── bootstrap ──────────────────────────────────────────────── */}
             {mode === 'bootstrap' && (
@@ -1086,14 +906,25 @@ export default function Login() {
                 </div>
                 <div>
                   <FieldLabel>New password</FieldLabel>
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="new-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className={FIELD_CLASS}
-                  />
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className={`${FIELD_CLASS} pr-11`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-white/30 hover:text-white/70 transition-colors"
+                      tabIndex={-1}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                   <p className={`ml-0.5 mt-1 text-[10px] ${passwordIssue ? 'text-amber-400/80' : 'text-white/30'}`}>
                     {passwordIssue || 'Minimum 10 characters with at least 3 of: lowercase, uppercase, digit, symbol.'}
                   </p>
@@ -1154,8 +985,9 @@ export default function Login() {
                   <div>
                     <p className="text-[12px] font-medium text-amber-100/90">Mandatory credential rotation</p>
                     <p className="mt-0.5 text-[11px] text-white/50">
-                      This account carries a legacy or first-run credential. Rotating clears the flag and revokes
-                      other sessions.
+                      {rotateViaOtp
+                        ? 'Your Telegram code verified this sign-in, so no current password is needed — set the new one below.'
+                        : 'This account carries a legacy or first-run credential. Rotating clears the flag and revokes other sessions.'}
                     </p>
                   </div>
                 </div>
@@ -1170,27 +1002,40 @@ export default function Login() {
                     className={`${FIELD_CLASS} font-mono`}
                   />
                 </div>
-                <div>
-                  <FieldLabel>Current password</FieldLabel>
-                  <input
-                    type="password"
-                    autoComplete="current-password"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className={FIELD_CLASS}
-                  />
-                </div>
+                {!rotateViaOtp && (
+                  <div>
+                    <FieldLabel>Current password</FieldLabel>
+                    <input
+                      type="password"
+                      autoComplete="current-password"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className={FIELD_CLASS}
+                    />
+                  </div>
+                )}
                 <div>
                   <FieldLabel>New password</FieldLabel>
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="new-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className={FIELD_CLASS}
-                  />
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="••••••••"
+                      className={`${FIELD_CLASS} pr-11`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-white/30 hover:text-white/70 transition-colors"
+                      tabIndex={-1}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                   <p className={`ml-0.5 mt-1 text-[10px] ${passwordIssue ? 'text-amber-400/80' : 'text-white/30'}`}>
                     {passwordIssue || 'Minimum 10 characters with at least 3 of: lowercase, uppercase, digit, symbol.'}
                   </p>
