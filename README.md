@@ -161,6 +161,11 @@ password form and e-mail delivery were removed from the sign-in surface; every
 entry still runs on the same session machinery (8-hour hashed token, device
 binding, lockout, audit).
 
+**Turn it on:** [`docs/TELEGRAM-LOGIN-SETUP.md`](docs/TELEGRAM-LOGIN-SETUP.md) is the
+click-by-click configuration guide (BotFather → seal the token → create operators →
+link chats → first code), with a worked example, the credential-placement table and a
+troubleshooting matrix.
+
 | Step | How | Where the code comes from |
 |---|---|---|
 | **Login ID → code** (the only sign-in) | username, `@handle`, e-mail address or phone number — these *name* the operator | Telegram **bot** DM to the linked chat, or **Telegram Gateway** for an enrolled phone number (code lands in the Telegram app) |
