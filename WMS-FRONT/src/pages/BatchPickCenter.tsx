@@ -2,6 +2,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { db, logAction } from '@/lib/db';
 import { useAuth } from '@/lib/auth';
+import { getActiveWarehouseCode } from '@/lib/supabaseSync';
+import { getStockScope } from '@/lib/stockBalances';
+import { matchesActiveScope } from '@/lib/scope';
 import { createBatchGroup, optimizePickPath, type OptimizedPath } from '@/lib/pickPathOptimizer';
 import { autoAllocatePendingOrders } from '@/lib/allocation';
 import { routeOptimizer } from '@/lib/neuralOps';
@@ -23,17 +26,27 @@ export default function BatchPickCenter() {
   const [activeTab, setActiveTab] = useState<'batches' | 'paths' | 'create'>('batches');
 
   const loadData = useCallback(async () => {
-    const [b, p, o] = await Promise.all([
-      db.batchGroups.toArray(),
-      db.pickPaths.toArray(),
-      db.orders.where('status').equals('Pending').toArray(),
-    ]);
-    setBatches(b.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
-    setPaths(p.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
-    setPendingOrders(o.sort((a, b) => {
-      const prio = { urgent: 0, high: 1, normal: 2 };
-      return prio[a.priority] - prio[b.priority];
-    }));
+    try {
+      const scope = await getStockScope(await getActiveWarehouseCode());
+      const pair = [scope.tenantCode, scope.warehouseCode] as [string, string];
+      const [b, p, o] = await Promise.all([
+        db.batchGroups.toArray(),
+        db.pickPaths.toArray(),
+        db.orders.where('[tenantCode+warehouseCode]').equals(pair).toArray(),
+      ]);
+      const pending = o.filter((order) => order.status === 'Pending' && matchesActiveScope(order, scope));
+      setBatches(b.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
+      setPaths(p.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
+      setPendingOrders(pending.sort((a, b) => {
+        const prio = { urgent: 0, high: 1, normal: 2 };
+        return prio[a.priority] - prio[b.priority];
+      }));
+    } catch (err) {
+      setMessage({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Could not load batch pick data for this warehouse.',
+      });
+    }
   }, []);
 
   useEffect(() => { loadData(); }, [loadData]);

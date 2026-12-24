@@ -225,6 +225,17 @@ function json(data: unknown, status: number, headers: Record<string, string>) {
   });
 }
 
+/**
+ * Keep machine-readable WMS codes (`ALLOCATION_CONFLICT: …`) and hide raw
+ * Postgres / runtime internals from API clients.
+ */
+function publicRpcError(message: string | undefined, fallback = "REQUEST_FAILED"): string {
+  const raw = String(message ?? "").trim();
+  if (!raw) return fallback;
+  if (/^[A-Z][A-Z0-9_]{2,64}(?::\s?.{0,180})?$/.test(raw)) return raw;
+  return fallback;
+}
+
 // ---------------------------------------------------------------------------
 // Handler
 // ---------------------------------------------------------------------------
@@ -309,7 +320,7 @@ Deno.serve(async (req: Request) => {
           .maybeSingle();
         payload.status = error || !data ? "degraded" : "healthy";
         payload.kpis = data ?? null;
-        payload.error = error?.message ?? (data ? null : `Warehouse ${warehouseCode} not found`);
+        payload.error = error ? "KPI_QUERY_FAILED" : (data ? null : `Warehouse ${warehouseCode} not found`);
         payload.latency_ms = latency();
         if (error) return json(payload, 503, corsHeaders);
       }
@@ -395,7 +406,7 @@ Deno.serve(async (req: Request) => {
       const { data, error } = await supabase.rpc("wms_get_bootstrap_status", {
         p_tenant_code: effectiveTenant || null,
       });
-      if (error) return json({ ok: false, error: error.message }, 500, corsHeaders);
+      if (error) return json({ ok: false, error: publicRpcError(error.message, "BOOTSTRAP_STATUS_FAILED") }, 500, corsHeaders);
       return json(data, 200, corsHeaders);
     }
 
@@ -471,7 +482,7 @@ Deno.serve(async (req: Request) => {
           p_device_id: deviceId || null,
           p_user_agent: req.headers.get("user-agent"),
         });
-        if (error) return json({ ok: false, error: error.message }, 500, corsHeaders);
+        if (error) return json({ ok: false, error: publicRpcError(error.message, "BOOTSTRAP_FAILED") }, 500, corsHeaders);
         const ok = Boolean(data?.authenticated);
         return json({ ...(data as object), latency_ms: latency() }, ok ? 200 : 400, corsHeaders);
       }
@@ -488,7 +499,7 @@ Deno.serve(async (req: Request) => {
           p_current_password: body.current_password ? String(body.current_password) : null,
           p_device_id: deviceId || null,
         });
-        if (error) return json({ ok: false, error: error.message }, 500, corsHeaders);
+        if (error) return json({ ok: false, error: publicRpcError(error.message, "ROTATE_FAILED") }, 500, corsHeaders);
         return json({ ...(data as object), latency_ms: latency() }, data?.ok ? 200 : 400, corsHeaders);
       }
 
@@ -511,7 +522,7 @@ Deno.serve(async (req: Request) => {
           p_session_token: sessionToken,
           p_device_id: deviceId || null,
         });
-        if (error) return json({ ok: false, error: error.message }, 500, corsHeaders);
+        if (error) return json({ ok: false, error: publicRpcError(error.message, "COMMAND_FAILED") }, 500, corsHeaders);
         return json({ ...(data as object), latency_ms: latency() }, data?.ok ? 200 : 409, corsHeaders);
       }
 
@@ -527,7 +538,7 @@ Deno.serve(async (req: Request) => {
           p_device_id: deviceId || null,
           p_session_id: sessionToken ? await hmacSha256Hex("wms-session", sessionToken).then((h) => h.slice(0, 16)) : null,
         });
-        if (error) return json({ ok: false, error: error.message }, 500, corsHeaders);
+        if (error) return json({ ok: false, error: publicRpcError(error.message, "TELEMETRY_FAILED") }, 500, corsHeaders);
         return json({ ...(data as object), latency_ms: latency() }, 200, corsHeaders);
       }
 
@@ -536,7 +547,7 @@ Deno.serve(async (req: Request) => {
         const session = await requireSession(["admin", "supervisor", "operator"]);
         if (!session.ok) return json({ ok: false, error: session.error }, session.status, corsHeaders);
         const { data, error } = await supabase.rpc("wms_get_outbox_metrics", { p_tenant_code: effectiveTenant });
-        if (error) return json({ ok: false, error: error.message }, 500, corsHeaders);
+        if (error) return json({ ok: false, error: publicRpcError(error.message, "OUTBOX_METRICS_FAILED") }, 500, corsHeaders);
 
         const { data: dlq } = await supabase
           .from("wms_event_outbox")
@@ -564,7 +575,7 @@ Deno.serve(async (req: Request) => {
           p_tenant_code: effectiveTenant,
           p_event_types: null,
         });
-        if (claimErr) return json({ ok: false, error: claimErr.message }, 500, corsHeaders);
+        if (claimErr) return json({ ok: false, error: publicRpcError(claimErr.message, "OUTBOX_CLAIM_FAILED") }, 500, corsHeaders);
 
         const events = (claim?.events ?? []) as Array<Record<string, unknown>>;
 
@@ -708,6 +719,23 @@ Deno.serve(async (req: Request) => {
               corsHeaders,
             );
           }
+          const { data: enrolled } = await supabase
+            .from("wms_users")
+            .select("id, username, is_active")
+            .eq("tenant_id", tenantRow.id)
+            .eq("phone_number", phone)
+            .eq("is_active", true)
+            .maybeSingle();
+          if (!enrolled) {
+            return json(
+              {
+                ok: false,
+                error: "PHONE_NOT_ENROLLED: an administrator must attach this number to an operator account first",
+              },
+              403,
+              corsHeaders,
+            );
+          }
           const rl = gatewayRateAllowed(`${clientKey}:${gatewayAction}:${phone}`);
           if (!rl.allowed) {
             return json(
@@ -847,7 +875,7 @@ Deno.serve(async (req: Request) => {
           p_tenant_code: effectiveTenant,
           p_warehouse_code: effectiveWarehouse,
         });
-        if (ingestErr) return json({ ok: false, error: ingestErr.message }, 500, corsHeaders);
+        if (ingestErr) return json({ ok: false, error: publicRpcError(ingestErr.message, "WEBHOOK_INGEST_FAILED") }, 500, corsHeaders);
 
         if (ingest?.deduplicated) {
           return json(
@@ -878,14 +906,22 @@ Deno.serve(async (req: Request) => {
               .split(",")
               .map((s) => s.trim())
               .filter(Boolean)
-              .map((sku) => ({ sku, qty: 1 })),
+              .map((token) => {
+                const [skuPart, qtyPart] = token.split(":");
+                const parsed = Number(qtyPart);
+                return {
+                  sku: skuPart.trim(),
+                  qty: Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 1,
+                };
+              })
+              .filter((line) => line.sku),
             total_amount: Math.max(0, Number(body.total_amount || 0)),
             carrier_name: String(body.carrier_name || "GBS Express"),
             tracking_number: String(body.tracking_number || orderNumber),
           },
           { onConflict: "warehouse_id,order_number" },
         );
-        if (orderErr) return json({ ok: false, error: orderErr.message }, 500, corsHeaders);
+        if (orderErr) return json({ ok: false, error: publicRpcError(orderErr.message, "ORDER_UPSERT_FAILED") }, 500, corsHeaders);
 
         await supabase.from("wms_audit_logs").insert({
           tenant_id: tenantRow.id,
@@ -909,10 +945,7 @@ Deno.serve(async (req: Request) => {
 
     return json({ ok: false, error: `Unsupported action: ${action}` }, 400, corsHeaders);
   } catch (err) {
-    return json(
-      { ok: false, error: err instanceof Error ? err.message : String(err) },
-      500,
-      corsHeaders,
-    );
+    console.error("[wms-api]", err instanceof Error ? err.message : "unhandled error");
+    return json({ ok: false, error: "INTERNAL_ERROR" }, 500, corsHeaders);
   }
 });

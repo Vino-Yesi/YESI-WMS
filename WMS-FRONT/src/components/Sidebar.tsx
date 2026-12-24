@@ -317,8 +317,8 @@ export default function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   return (
     <>
       <aside
-        className={`hidden lg:flex fixed left-0 top-0 h-full ${desktopWidth} border-r border-white/[0.06] flex-col z-50 transition-[width] duration-200`}
-        style={sidebarBaseStyle}
+        className={`hidden lg:flex fixed left-0 ${desktopWidth} border-r border-white/[0.06] flex-col z-50 transition-[width] duration-200`}
+        style={{ ...sidebarBaseStyle, top: 'var(--boot-banner-offset, 0px)', height: 'calc(100% - var(--boot-banner-offset, 0px))' }}
         data-sidebar-width={collapsed ? 56 : compact ? 176 : 224}
       >
         {asideContent(false)}
@@ -339,8 +339,8 @@ export default function Sidebar({ mobileOpen, onClose }: SidebarProps) {
               animate={{ x: 0 }}
               exit={{ x: -280 }}
               transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-              className="fixed left-0 top-0 h-full w-[240px] border-r border-white/[0.06] flex flex-col z-50 lg:hidden"
-              style={sidebarBaseStyle}
+              className="fixed left-0 w-[240px] border-r border-white/[0.06] flex flex-col z-50 lg:hidden"
+              style={{ ...sidebarBaseStyle, top: 'var(--boot-banner-offset, 0px)', height: 'calc(100% - var(--boot-banner-offset, 0px))' }}
             >
               {asideContent(true)}
             </motion.aside>

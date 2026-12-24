@@ -63,7 +63,7 @@ The gateway enforces an origin allowlist (`WMS_ALLOWED_ORIGINS`; unset ⇒ all b
 
 ### Marketplace integrations (`WMS-FRONT/src/lib/marketplace`, v3.1)
 
-Unified **pull / push / fetch** order sync with **Ozon Seller**, **Wildberries** and **Yandex Market** APIs, managed from **Marketplace Hub** (`#/marketplace`, permission `integrations.manage`):
+Unified **pull / push / fetch** order sync with **Ozon Seller**, **Wildberries** and **Yandex Market** APIs, managed from **Marketplace Hub** (`/marketplace`, permission `integrations.manage`):
 
 - **Encrypted credential vault** — AES-GCM-256 with a non-extractable Web Crypto key in a dedicated IndexedDB store; plaintext secrets never persist anywhere, only masked fingerprints do.
 - **OAuth 2.0 (Yandex)** — authorization-code flow with PKCE (S256), CSRF `state`, validated redirect URIs, automatic refresh 60 s before expiry. Ozon (`Client-Id` + `Api-Key`) and Wildberries (static token) live in the same vault.
@@ -114,6 +114,7 @@ npm run dev
 npm run check:security   # secret + hardcoding gate (blocks the build)
 npm test                 # vitest unit suites
 npm run lint             # eslint
+npm run typecheck        # tsc -b
 npm run build            # security gate + tsc -b + vite build (+ PWA)
 npm run test:e2e         # Playwright smoke suite (CI installs Chromium)
 ```
@@ -134,6 +135,8 @@ Full architecture, SOPs and runbooks: [`docs/ARCHITECTURE-AND-OPERATIONS.md`](do
 docker compose up -d --build
 ```
 
+Leave `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` empty to publish the same Offline-Edge build the local preview uses. Grafana still needs `GRAFANA_ADMIN_PASSWORD`.
+
 | Service | Endpoint | Purpose |
 |---|---|---|
 | WMS web app (Nginx 1.27) | `http://localhost:8080` (`/healthz`) | SPA + PWA; serves CSP, `X-Frame-Options`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS (see `ops/nginx.conf`) |
@@ -141,7 +144,7 @@ docker compose up -d --build
 | Prometheus | `http://localhost:9090` | Scrapes `wms-api?action=metrics` every 30 s (bearer token required) |
 | Grafana | `http://localhost:3001` | Throughput, outbox depth and dead-letter dashboards |
 
-Operational health is visible in-app at **Cloud Monitor** (`#/cloud-monitor`): live `v_wms_kpi_summary` for the active warehouse, the immutable ledger tail, outbox status counts with lease/retry/error detail, the dead-letter queue, and the gateway's reported security posture.
+Operational health is visible in-app at **Cloud Monitor** (`/cloud`): live `v_wms_kpi_summary` for the active warehouse, the immutable ledger tail, outbox status counts with lease/retry/error detail, the dead-letter queue, and the gateway's reported security posture.
 
 ---
 

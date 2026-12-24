@@ -59,7 +59,7 @@ export default function QuickNotes() {
         type="button"
         onClick={() => setOpen((v) => !v)}
         className="fixed z-40 flex items-center gap-2 rounded-full bg-accent-sky px-4 py-2.5 text-xs font-semibold text-void shadow-lg shadow-sky-500/20 hover:bg-sky-400 transition-colors"
-        style={{ bottom: 'max(1.25rem, env(safe-area-inset-bottom))', right: 'max(1.25rem, env(safe-area-inset-right))' }}
+        style={{ bottom: 'max(5.25rem, calc(env(safe-area-inset-bottom) + 4.25rem))', right: 'max(1.25rem, env(safe-area-inset-right))' }}
         title="Quick notes"
       >
         <StickyNote className="w-4 h-4" />
@@ -68,7 +68,7 @@ export default function QuickNotes() {
 
       {open && (
         <div className="fixed z-40 w-[min(100vw-1.5rem,22rem)] max-h-[min(70vh,28rem)] flex flex-col rounded-xl border border-white/10 bg-void/95 backdrop-blur-md shadow-2xl"
-          style={{ bottom: 'max(4.5rem, calc(env(safe-area-inset-bottom) + 3.5rem))', right: 'max(0.75rem, env(safe-area-inset-right))' }}>
+          style={{ bottom: 'max(8.5rem, calc(env(safe-area-inset-bottom) + 7.5rem))', right: 'max(0.75rem, env(safe-area-inset-right))' }}>
           <div className="flex items-center justify-between px-3 py-2 border-b border-white/10">
             <div className="flex items-center gap-2 text-sm font-medium text-white">
               <StickyNote className="w-4 h-4 text-accent-sky" />

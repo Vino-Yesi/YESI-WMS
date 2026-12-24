@@ -410,6 +410,7 @@ export default function Login() {
   const navigate = useNavigate();
 
   const [mode, setMode] = useState<LoginMode>('identifier');
+  const [setupProbePending, setSetupProbePending] = useState(true);
   const [identifier, setIdentifier] = useState('');
   const [code, setCode] = useState('');
   const [resendIn, setResendIn] = useState(0);
@@ -475,13 +476,18 @@ export default function Login() {
     void (async () => {
       setBootstrapStatus(null);
       setBootstrapLoadError('');
+      setSetupProbePending(true);
       try {
         const status = await getBootstrapStatus();
         if (cancelled) return;
         setBootstrapStatus(status);
         setMode((m) => (m === 'identifier' && status.bootstrap_required ? 'bootstrap' : m));
+        setSetupProbePending(false);
       } catch {
-        if (!cancelled) setBootstrapLoadError('Could not verify account setup. Check your connection and retry.');
+        if (!cancelled) {
+          setBootstrapLoadError('Could not verify account setup. Check your connection and retry.');
+          setSetupProbePending(false);
+        }
         return;
       }
 
@@ -722,7 +728,9 @@ export default function Login() {
             style={CARD_STYLE}
           >
             <div className="mb-5 flex items-baseline justify-between gap-3">
-              <h2 className="text-[23px] font-semibold tracking-tight text-white">{HEADINGS[mode]}</h2>
+              <h2 className="text-[23px] font-semibold tracking-tight text-white">
+                {setupProbePending && mode === 'identifier' ? 'Checking setup' : HEADINGS[mode]}
+              </h2>
               {mode !== 'identifier' && (
                 <span className="text-[10px] uppercase tracking-[0.16em] text-[#4ade80]/70 font-mono">
                   {WMS_TENANT_CODE}
@@ -869,7 +877,7 @@ export default function Login() {
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="floor.admin"
-                    pattern="[A-Za-z0-9._-]{3,32}"
+                    pattern="[A-Za-z0-9._\-]{3,32}"
                     className={`${FIELD_CLASS} font-mono`}
                   />
                   <p className="ml-0.5 mt-1 text-[10px] text-white/30">

@@ -31,7 +31,14 @@
 import { db, logAction, upsertPreferenceByKey } from '@/lib/db';
 import { sealWithVault, openWithVault, fingerprintSecret } from '@/lib/marketplace/vault';
 import { validateEndpointUrl } from '@/lib/integrations/secureEndpoints';
-import { getSupabaseClient, isSupabaseConfigured, SUPABASE_URL, SUPABASE_ANON_KEY, WMS_TENANT_CODE } from '@/lib/supabase';
+import {
+  getSupabaseClient,
+  isSupabaseConfigured,
+  SUPABASE_URL,
+  SUPABASE_ANON_KEY,
+  WMS_TENANT_CODE,
+  WMS_DEFAULT_WAREHOUSE,
+} from '@/lib/supabase';
 import { maskPhone, toE164 } from '@/lib/otpChannels';
 import type {
   GatewayRequestStatus,
@@ -164,19 +171,29 @@ export async function isGatewayAvailable(): Promise<boolean> {
  * the function itself is not reachable so the caller can fall back to the
  * browser-direct path (or report a delivery failure) with an honest message.
  */
+/** Headers the Edge gateway requires on every mutating call, including phone login. */
+export function gatewayEdgeRequestHeaders(): Record<string, string> {
+  return {
+    'Content-Type': 'application/json',
+    apikey: SUPABASE_ANON_KEY,
+    Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+    'x-tenant-code': WMS_TENANT_CODE,
+    'x-warehouse-code': WMS_DEFAULT_WAREHOUSE,
+  };
+}
+
 async function callGatewayEdge(payload: Record<string, unknown>): Promise<Record<string, unknown> | null> {
   const client = getSupabaseClient();
   if (!client) return null;
   try {
     const resp = await fetch(`${SUPABASE_URL}/functions/v1/wms-api?action=telegram_gateway`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        apikey: SUPABASE_ANON_KEY,
-        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-        'x-tenant-code': WMS_TENANT_CODE,
-      },
-      body: JSON.stringify(payload),
+      headers: gatewayEdgeRequestHeaders(),
+      body: JSON.stringify({
+        tenant_code: WMS_TENANT_CODE,
+        warehouse_code: WMS_DEFAULT_WAREHOUSE,
+        ...payload,
+      }),
     });
     const data = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
     // 404 / 501 => the function predates this action; treat as "not available"

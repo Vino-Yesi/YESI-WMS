@@ -185,7 +185,7 @@ docker compose up -d --build
 - **Web (Nginx)** `http://localhost:8080` — SPA/PWA with CSP, `X-Frame-Options: SAMEORIGIN`, `nosniff`, `Referrer-Policy`, `Permissions-Policy` (camera self only) and HSTS. Headers are repeated per-location because Nginx `add_header` inheritance is cancelled by any location-level header; `/sw.js` is served `no-store`. HSTS is inert over plain HTTP and takes effect once TLS terminates in front of the container.
 - **Prometheus** `http://localhost:9090` — scrapes `wms-api?action=metrics` every 30 s with the bearer token.
 - **Grafana** `http://localhost:3001`.
-- **In-app telemetry** — Cloud Monitor (`#/cloud-monitor`) shows the live KPI view for the active warehouse, the ledger tail, outbox counts with lease/retry/error detail, the dead-letter queue, and the gateway's reported security posture. Integration Hub (`#/integration`) exposes endpoint configuration plus the transactional outbox with per-event retry/discard.
+- **In-app telemetry** — Cloud Monitor (`/cloud`) shows the live KPI view for the active warehouse, the ledger tail, outbox counts with lease/retry/error detail, the dead-letter queue, and the gateway's reported security posture. Integration Hub (`/integrations`) exposes endpoint configuration plus the transactional outbox with per-event retry/discard.
 
 ### First-run operations
 

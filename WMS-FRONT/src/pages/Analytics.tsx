@@ -10,7 +10,10 @@ import {
   Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
   ComposedChart
 } from "recharts";
-import { db } from "@/lib/db";
+import { db, type InventoryItem, type InventoryMovement, type Order, type PostingRecord, type WaveBatch } from "@/lib/db";
+import { getActiveWarehouseCode } from "@/lib/supabaseSync";
+import { getStockScope } from "@/lib/stockBalances";
+import { inventoryOnHand, inventoryUnitCost, matchesActiveScope } from "@/lib/scope";
 
 const COLORS = {
   orange: "#ff6b35",
@@ -61,7 +64,7 @@ function KPICard({
 }: {
   title: string;
   value: string;
-  icon: React.ComponentType<any>;
+  icon: React.ComponentType<{ className?: string }>;
   trend?: string;
   trendUp?: boolean;
   delay: number;
@@ -93,40 +96,52 @@ function KPICard({
 }
 
 export default function Analytics() {
-  const [inventory, setInventory] = useState<any[]>([]);
-  const [orders, setOrders] = useState<any[]>([]);
-  const [movements, setMovements] = useState<any[]>([]);
-  const [postings, setPostings] = useState<any[]>([]);
-  const [waves, setWaves] = useState<any[]>([]);
+  const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [movements, setMovements] = useState<InventoryMovement[]>([]);
+  const [postings, setPostings] = useState<PostingRecord[]>([]);
+  const [waves, setWaves] = useState<WaveBatch[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
     async function loadData() {
+      setLoading(true);
+      setLoadError(null);
       try {
+        const scope = await getStockScope(await getActiveWarehouseCode());
+        const pair = [scope.tenantCode, scope.warehouseCode] as [string, string];
         const [inv, ord, mov, pst, wav] = await Promise.all([
-          db.inventory.toArray(),
-          db.orders.toArray(),
-          db.inventoryMovements.toArray(),
+          db.inventory.where("[tenantCode+warehouseCode]").equals(pair).toArray(),
+          db.orders.where("[tenantCode+warehouseCode]").equals(pair).toArray(),
+          db.inventoryMovements.where("[tenantCode+warehouseCode]").equals(pair).toArray(),
           db.postingRecords.toArray(),
           db.waveBatches.toArray(),
         ]);
         setInventory(inv || []);
         setOrders(ord || []);
         setMovements(mov || []);
-        setPostings(pst || []);
-        setWaves(wav || []);
+        setPostings((pst || []).filter((row) => matchesActiveScope(row, scope)));
+        setWaves((wav || []).filter((row) => matchesActiveScope(row, scope)));
       } catch (err) {
-        console.error("Failed to load analytics data:", err);
+        const message = err instanceof Error ? err.message : "Unknown error";
+        setLoadError(`Could not load analytics for this warehouse. ${message}`);
+        setInventory([]);
+        setOrders([]);
+        setMovements([]);
+        setPostings([]);
+        setWaves([]);
       } finally {
         setLoading(false);
       }
     }
     loadData();
-  }, []);
+  }, [reloadToken]);
 
   const kpis = useMemo(() => {
     const totalStockValue = inventory.reduce((sum, item) => {
-      return sum + (item.quantity || 0) * (item.unitCost || item.unitPrice || 0);
+      return sum + inventoryOnHand(item) * inventoryUnitCost(item);
     }, 0);
 
     const shippedOrders = orders.filter((o) => {
@@ -149,13 +164,14 @@ export default function Analytics() {
 
     const avgInventoryValue = totalStockValue / (inventory.length || 1);
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const costBySku = new Map(inventory.map((item) => [item.sku, inventoryUnitCost(item)]));
     const recentOutbound = movements
       .filter((m) => {
         const t = (m.type || "").toLowerCase();
-        const ts = new Date(m.timestamp || m.createdAt || 0);
+        const ts = new Date(m.timestamp || 0);
         return t === "outbound" && ts >= thirtyDaysAgo;
       })
-      .reduce((sum, m) => sum + Math.abs(m.quantity || 0) * (m.unitCost || 0), 0);
+      .reduce((sum, m) => sum + Math.abs(m.quantity || 0) * (costBySku.get(m.sku) || 0), 0);
 
     const turnover = avgInventoryValue > 0 ? (recentOutbound / avgInventoryValue) * 12 : 0;
 
@@ -169,11 +185,11 @@ export default function Analytics() {
 
   const inventoryChartData = useMemo(() => {
     return [...inventory]
-      .sort((a, b) => (b.quantity || 0) - (a.quantity || 0))
+      .sort((a, b) => inventoryOnHand(b) - inventoryOnHand(a))
       .slice(0, 10)
       .map((item) => ({
-        name: item.sku || item.name || "Unknown",
-        quantity: item.quantity || 0,
+        name: item.sku || item.product || "Unknown",
+        quantity: inventoryOnHand(item),
       }));
   }, [inventory]);
 
@@ -212,7 +228,7 @@ export default function Analytics() {
     const grouped = new Map<string, { key: string; label: string; Inbound: number; Outbound: number }>();
 
     movements.forEach((m) => {
-      const d = new Date(m.timestamp || m.createdAt || 0);
+      const d = new Date(m.timestamp || 0);
       const key = d.toISOString().split("T")[0];
       const label = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
@@ -243,7 +259,7 @@ export default function Analytics() {
     inventory.forEach((item) => {
       const location = item.location || "Unknown";
       const zone = location.split("-")[0] || "Unknown";
-      zones.set(zone, (zones.get(zone) || 0) + (item.quantity || 0));
+      zones.set(zone, (zones.get(zone) || 0) + inventoryOnHand(item));
     });
 
     return Array.from(zones.entries()).map(([name, value], index) => ({
@@ -259,14 +275,14 @@ export default function Analytics() {
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 
     return inventory
-      .filter((item) => (item.stock || 0) < (item.reorderPoint || 0))
+      .filter((item) => inventoryOnHand(item) < (item.reorderPoint || 0))
       .map((item) => {
         const sku = item.sku || item.id || "Unknown";
-        const qty = item.stock || 0;
+        const qty = inventoryOnHand(item);
         const reorderPoint = item.reorderPoint || 0;
 
         const itemMovements = movements.filter((m) => {
-          const mDate = new Date(m.timestamp || m.createdAt || 0);
+          const mDate = new Date(m.timestamp || 0);
           return (m.sku === sku || m.sku === item.sku) && (m.type || "").toLowerCase() === "outbound" && mDate >= thirtyDaysAgo;
         });
 
@@ -345,6 +361,25 @@ export default function Analytics() {
     );
   }
 
+  if (loadError) {
+    return (
+      <div className="min-h-screen bg-void p-6 flex items-center justify-center">
+        <div className="glass-panel rounded-xl p-8 max-w-lg text-center space-y-4">
+          <AlertTriangle className="w-8 h-8 text-accent-yellow mx-auto" />
+          <h1 className="text-xl font-bold text-text-primary">Analytics unavailable</h1>
+          <p className="text-sm text-text-secondary">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => setReloadToken((n) => n + 1)}
+            className="px-4 py-2 rounded-lg bg-accent-sky/20 text-accent-sky text-sm font-medium"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-void p-4 md:p-6 space-y-6">
       <motion.div
@@ -407,6 +442,9 @@ export default function Analytics() {
             <span className="text-xs text-text-secondary ml-auto">Top 10 SKUs by quantity</span>
           </div>
           <div className="h-72">
+            {inventoryChartData.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-sm text-text-secondary">No inventory rows for this warehouse yet.</div>
+            ) : (
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={inventoryChartData} margin={{ top: 5, right: 5, bottom: 5, left: -10 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
@@ -425,6 +463,7 @@ export default function Analytics() {
                 <Bar dataKey="quantity" fill={COLORS.orange} radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
+            )}
           </div>
         </motion.div>
 
@@ -441,6 +480,9 @@ export default function Analytics() {
             <span className="text-xs text-text-secondary ml-auto">Last 14 days</span>
           </div>
           <div className="h-72">
+            {orderTrendData.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-sm text-text-secondary">No orders in the last 14 days.</div>
+            ) : (
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={orderTrendData} margin={{ top: 5, right: 5, bottom: 5, left: -10 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
@@ -465,6 +507,7 @@ export default function Analytics() {
                 <Area type="monotone" dataKey="Returned" stroke={COLORS.red} fill={COLORS.red} fillOpacity={0.15} strokeWidth={2} />
               </AreaChart>
             </ResponsiveContainer>
+            )}
           </div>
         </motion.div>
       </div>
@@ -484,6 +527,9 @@ export default function Analytics() {
             <span className="text-xs text-text-secondary ml-auto">Inbound vs Outbound</span>
           </div>
           <div className="h-72">
+            {movementHistoryData.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-sm text-text-secondary">No stock movements recorded yet.</div>
+            ) : (
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={movementHistoryData} margin={{ top: 5, right: 5, bottom: 5, left: -10 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
@@ -504,6 +550,7 @@ export default function Analytics() {
                 <Line type="monotone" dataKey="Outbound" stroke={COLORS.red} strokeWidth={2} dot={{ fill: COLORS.red, r: 3 }} />
               </LineChart>
             </ResponsiveContainer>
+            )}
           </div>
         </motion.div>
 
@@ -520,6 +567,9 @@ export default function Analytics() {
             <span className="text-xs text-text-secondary ml-auto">By inventory quantity</span>
           </div>
           <div className="h-72">
+            {zoneData.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-sm text-text-secondary">No zone utilization data yet.</div>
+            ) : (
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
@@ -542,6 +592,7 @@ export default function Analytics() {
                 <Legend wrapperStyle={{ fontSize: 12, color: COLORS.gray }} />
               </PieChart>
             </ResponsiveContainer>
+            )}
           </div>
         </motion.div>
       </div>
@@ -637,6 +688,9 @@ export default function Analytics() {
           <span className="text-xs text-text-secondary ml-auto">Daily posting volume</span>
         </div>
         <div className="h-64">
+          {postingTrendData.length === 0 ? (
+            <div className="h-full flex items-center justify-center text-sm text-text-secondary">No posting records yet.</div>
+          ) : (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={postingTrendData} margin={{ top: 5, right: 5, bottom: 5, left: -10 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
@@ -646,6 +700,7 @@ export default function Analytics() {
               <Bar dataKey="postings" fill={COLORS.orange} radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
+          )}
         </div>
       </motion.div>
 
@@ -663,6 +718,9 @@ export default function Analytics() {
             <span className="text-xs text-text-secondary ml-auto">Last 10 waves</span>
           </div>
           <div className="h-64">
+            {wavePerformanceData.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-sm text-text-secondary">No waves recorded yet.</div>
+            ) : (
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={wavePerformanceData} margin={{ top: 5, right: 5, bottom: 5, left: -10 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
@@ -671,10 +729,11 @@ export default function Analytics() {
                 <YAxis yAxisId="right" orientation="right" tick={{ fill: COLORS.gray, fontSize: 12 }} axisLine={{ stroke: "rgba(255,255,255,0.1)" }} tickLine={false} />
                 <Tooltip content={<ChartTooltip />} />
                 <Legend wrapperStyle={{ fontSize: 12, color: COLORS.gray }} />
-                <Bar yAxisId="left" dataKey="orders" fill={COLORS.orange} radius={[4, 4, 0, 0]} />
-                <Line yAxisId="right" type="monotone" dataKey="durationHours" stroke={COLORS.yellow} strokeWidth={2} dot={{ fill: COLORS.yellow, r: 3 }} />
+                <Bar yAxisId="left" dataKey="orders" name="Orders" fill={COLORS.orange} radius={[4, 4, 0, 0]} />
+                <Line yAxisId="right" type="monotone" dataKey="durationHours" name="Duration (hours)" stroke={COLORS.yellow} strokeWidth={2} dot={{ fill: COLORS.yellow, r: 3 }} />
               </ComposedChart>
             </ResponsiveContainer>
+            )}
           </div>
         </motion.div>
 
@@ -690,16 +749,20 @@ export default function Analytics() {
             <span className="text-xs text-text-secondary ml-auto">Days until stockout</span>
           </div>
           <div className="h-64">
+            {velocityForecastChart.length === 0 ? (
+              <div className="h-full flex items-center justify-center text-sm text-text-secondary">No low-stock SKUs to forecast.</div>
+            ) : (
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={velocityForecastChart} margin={{ top: 5, right: 5, bottom: 5, left: -10 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
                 <XAxis dataKey="name" tick={{ fill: COLORS.gray, fontSize: 11 }} axisLine={{ stroke: "rgba(255,255,255,0.1)" }} tickLine={false} />
                 <YAxis tick={{ fill: COLORS.gray, fontSize: 12 }} axisLine={{ stroke: "rgba(255,255,255,0.1)" }} tickLine={false} />
                 <Tooltip content={<ChartTooltip />} />
-                <Bar dataKey="projectedDays" fill={COLORS.red} radius={[4, 4, 0, 0]} />
-                <Bar dataKey="quantity" fill={COLORS.green} radius={[4, 4, 0, 0]} />
+                <Bar dataKey="projectedDays" name="Days until stockout" fill={COLORS.red} radius={[4, 4, 0, 0]} />
+                <Bar dataKey="quantity" name="On hand" fill={COLORS.green} radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
+            )}
           </div>
         </motion.div>
       </div>

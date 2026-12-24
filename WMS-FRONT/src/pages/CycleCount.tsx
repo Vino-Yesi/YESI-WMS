@@ -24,6 +24,9 @@ import {
 } from 'lucide-react';
 import { db, logAction } from '@/lib/db';
 import { useAuth } from '@/lib/auth';
+import { getActiveWarehouseCode } from '@/lib/supabaseSync';
+import { getStockScope } from '@/lib/stockBalances';
+import { matchesActiveScope } from '@/lib/scope';
 import BarcodeReader from '@/components/BarcodeReader';
 import type { CycleCount, InventoryItem } from '@/lib/db';
 
@@ -67,12 +70,23 @@ export default function CycleCount() {
   // Fetch data
   const refresh = useCallback(async () => {
     setLoading(true);
-    const [c, inv] = await Promise.all([
-      db.cycleCounts.toArray(),
-      db.inventory.toArray(),
-    ]);
-    setCounts(c.sort((a, b) => +new Date(b.countedAt) - +new Date(a.countedAt)));
-    setInventory(inv);
+    try {
+      const scope = await getStockScope(await getActiveWarehouseCode());
+      const pair = [scope.tenantCode, scope.warehouseCode] as [string, string];
+      const [c, inv] = await Promise.all([
+        db.cycleCounts.toArray(),
+        db.inventory.where('[tenantCode+warehouseCode]').equals(pair).toArray(),
+      ]);
+      setCounts(
+        c
+          .filter((row) => matchesActiveScope(row, scope))
+          .sort((a, b) => +new Date(b.countedAt) - +new Date(a.countedAt)),
+      );
+      setInventory(inv);
+    } catch {
+      setCounts([]);
+      setInventory([]);
+    }
     setLoading(false);
   }, []);
 

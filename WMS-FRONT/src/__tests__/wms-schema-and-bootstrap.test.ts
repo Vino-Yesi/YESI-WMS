@@ -44,7 +44,7 @@ beforeAll(async () => {
 
 describe('Dexie v10 schema: multi-dimensional stock tables', () => {
   it('creates stockBalances, outboxEvents and telemetryEvents with tenancy indexes', async () => {
-    expect(db.verno).toBeGreaterThanOrEqual(10);
+    expect(db.verno).toBeGreaterThanOrEqual(13);
     const names = db.tables.map((t) => t.name);
     expect(names).toContain('stockBalances');
     expect(names).toContain('outboxEvents');
@@ -73,6 +73,11 @@ describe('Dexie v10 schema: multi-dimensional stock tables', () => {
     const orderIndexes = db.table('orders').schema.indexes.map((i) => i.name);
     expect(orderIndexes).toContain('[tenantCode+warehouseCode+status]');
     expect(orderIndexes).toContain('shippedAt');
+
+    const qcIndexes = db.table('qcHolds').schema.indexes.map((i) => i.name);
+    expect(qcIndexes).toContain('createdAt');
+    const poIndexes = db.table('purchaseOrders').schema.indexes.map((i) => i.name);
+    expect(poIndexes).toContain('[tenantCode+warehouseCode]');
   });
 
   it('stores the same SKU in two bins as two rows and never collapses them', async () => {

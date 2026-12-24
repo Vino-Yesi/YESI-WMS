@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { db, logAction, logInventoryMovement } from '@/lib/db';
 import { useAuth } from '@/lib/auth';
+import { getActiveWarehouseCode } from '@/lib/supabaseSync';
+import { getStockScope } from '@/lib/stockBalances';
 import {
   ArrowRightLeft,
   AlertTriangle,
@@ -45,8 +47,11 @@ export default function Replenishment() {
   const [confirmComplete, setConfirmComplete] = useState<ReplenishmentTask | null>(null);
 
   const loadData = useCallback(async () => {
+    try {
+    const scope = await getStockScope(await getActiveWarehouseCode());
+    const pair = [scope.tenantCode, scope.warehouseCode] as [string, string];
     const [inv, ts, zns] = await Promise.all([
-      db.inventory.toArray(),
+      db.inventory.where('[tenantCode+warehouseCode]').equals(pair).toArray(),
       db.replenishmentTasks.toArray(),
       db.zoneCapacities.toArray(),
     ]);
@@ -114,6 +119,12 @@ export default function Replenishment() {
       .sort((a, b) => a.suggestedZone.localeCompare(b.suggestedZone));
 
     setSuggestions(slotting);
+    } catch (err) {
+      setMessage({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Could not load replenishment data for this warehouse.',
+      });
+    }
   }, []);
 
   useEffect(() => {

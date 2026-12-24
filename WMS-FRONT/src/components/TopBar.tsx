@@ -113,8 +113,8 @@ export default function TopBar({ onMenuToggle, sidebarWidth = 220 }: TopBarProps
 
   return (
     <header
-      className="fixed top-0 right-0 h-12 glass-panel border-b border-white/[0.06] flex items-center justify-between px-3 lg:px-4 z-40 transition-[left] duration-200"
-      style={{ left: 0 }}
+      className="fixed right-0 h-12 glass-panel border-b border-white/[0.06] flex items-center justify-between px-3 lg:px-4 z-40 transition-[left] duration-200"
+      style={{ left: 0, top: 'var(--boot-banner-offset, 0px)' }}
     >
       <style>{`
         @media (min-width: 1024px) {

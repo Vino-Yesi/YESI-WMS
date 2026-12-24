@@ -59,6 +59,10 @@ async function authenticate(page: Page, password: string): Promise<'bootstrap' |
   // ProtectedRoute bounces an unauthenticated visitor to /login.
   await expect(page).toHaveURL(/\/login/, { timeout: 30_000 });
   await expect(page.locator('h2').first()).toBeVisible({ timeout: 30_000 });
+  // The card heading starts as "Checking setup" until the bootstrap probe
+  // finishes. Reading it earlier races the first-run switch to "First-run setup".
+  await expect(page.getByText(/Checking secure sign-in setup/i)).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.locator('h2').first()).not.toHaveText(/Checking setup/i, { timeout: 30_000 });
 
   const heading = await headingOf(page);
 

@@ -63,6 +63,8 @@ jobs:
         run: npm ci --legacy-peer-deps
       - name: ESLint static analysis
         run: npm run lint
+      - name: TypeScript project check
+        run: npm run typecheck
       - name: Vitest enterprise unit tests (Security, RBAC, Config, Outbox, Scan)
         run: npm test
       - name: Verify graceful Offline-Edge build (no cloud env vars)

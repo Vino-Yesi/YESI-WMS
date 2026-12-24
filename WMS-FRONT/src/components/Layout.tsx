@@ -88,10 +88,13 @@ export default function Layout() {
         sidebarWidth={sidebarWidth}
       />
       <main
-        className="relative flex-1 mt-12 min-h-0 min-w-0 overflow-hidden flex flex-col"
-        style={{ maxHeight: 'calc(100dvh - 3rem - var(--safe-top) - var(--safe-bottom))' }}
+        className="relative flex-1 min-h-0 min-w-0 overflow-hidden flex flex-col"
+        style={{
+          marginTop: 'calc(3rem + var(--boot-banner-offset, 0px))',
+          maxHeight: 'calc(100dvh - 3rem - var(--boot-banner-offset, 0px) - var(--safe-top) - var(--safe-bottom))',
+        }}
       >
-        <div className="hidden lg:block fixed top-0 bottom-0 pointer-events-none" style={{ width: sidebarWidth }} aria-hidden />
+        <div className="hidden lg:block fixed bottom-0 pointer-events-none" style={{ width: sidebarWidth, top: 'var(--boot-banner-offset, 0px)' }} aria-hidden />
         <div className="flex-1 min-h-0 overflow-auto">
           <style>{`
             @media (min-width: 1024px) {
