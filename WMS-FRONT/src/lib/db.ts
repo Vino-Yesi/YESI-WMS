@@ -1025,6 +1025,12 @@ class VortexDB extends Dexie {
       telegramLinks: '++id, &username, chatId, linkedAt',
       otpChallenges: '++id, &username, expiresAt, createdAt',
     });
+    // v13 — indexes required by retention sweep and inbound PO scoping.
+    this.version(13).stores({
+      qcHolds: '++id, sku, status, createdAt, tenantCode, warehouseCode, [tenantCode+warehouseCode]',
+      purchaseOrders:
+        '++id, poNumber, supplier, status, expectedDelivery, tenantCode, warehouseCode, [tenantCode+warehouseCode]',
+    });
   }
 }
 

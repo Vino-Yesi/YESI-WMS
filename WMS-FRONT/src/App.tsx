@@ -5,7 +5,7 @@ import { ReducedMotionProvider } from '@/lib/motion';
 import { seedDatabase, DEMO_SEED_ENABLED, requiresBootstrap } from '@/lib/db';
 import { startHybridSyncEngine, setActiveWarehouseCode, migrateLegacyOutbox } from '@/lib/supabaseSync';
 import { runtimeConfig } from '@/lib/config';
-import { useEffect, useState, Suspense, lazy, type ComponentType } from 'react';
+import { useEffect, useRef, useState, Suspense, lazy, type ComponentType, type RefObject } from 'react';
 import Layout from '@/components/Layout';
 import OfflineIndicator from '@/components/OfflineIndicator';
 import InstallPrompt from '@/components/InstallPrompt';
@@ -60,6 +60,37 @@ const Analytics = lazy(() => import('@/pages/Analytics'));
 const Memory = lazy(() => import('@/pages/Memory'));
 const UserManagement = lazy(() => import('@/pages/UserManagement'));
 const Settings = lazy(() => import('@/pages/Settings'));
+
+function BootWarningBanner({
+  warning,
+  bannerRef,
+  onDismiss,
+}: {
+  warning: string;
+  bannerRef: RefObject<HTMLDivElement | null>;
+  onDismiss: () => void;
+}) {
+  const { user } = useAuth();
+  const text = user ? warning.replace(/\s*FIRST RUN:[\s\S]*$/, '').trim() : warning;
+  if (!text) return null;
+  return (
+    <div
+      ref={bannerRef}
+      className="fixed top-0 inset-x-0 bg-amber-500/15 border-b border-amber-500/30 text-amber-300 text-xs px-4 py-1.5 flex items-center justify-center gap-2 z-[55]"
+      role="status"
+    >
+      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+      <span className="text-center">{text}</span>
+      <button
+        type="button"
+        onClick={onDismiss}
+        className="ml-2 shrink-0 rounded px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-amber-200/80 hover:text-amber-100"
+      >
+        Dismiss
+      </button>
+    </div>
+  );
+}
 
 function PageLoader() {
   return (
@@ -224,6 +255,28 @@ function AppRoutes() {
 export default function App() {
   const [bootState, setBootState] = useState<'booting' | 'ready' | 'degraded'>('booting');
   const [bootWarning, setBootWarning] = useState<string | null>(null);
+  const bootBannerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const applyOffset = () => {
+      const height = bootWarning && bootBannerRef.current
+        ? `${Math.ceil(bootBannerRef.current.getBoundingClientRect().height)}px`
+        : '0px';
+      root.style.setProperty('--boot-banner-offset', height);
+    };
+    applyOffset();
+    const banner = bootBannerRef.current;
+    if (!banner) {
+      return () => root.style.setProperty('--boot-banner-offset', '0px');
+    }
+    const observer = new ResizeObserver(applyOffset);
+    observer.observe(banner);
+    return () => {
+      observer.disconnect();
+      root.style.setProperty('--boot-banner-offset', '0px');
+    };
+  }, [bootWarning]);
   // Surfaces the build-time seeding posture so a production deployment can never
   // silently ship demo credentials.
   const demoSeedPosture = DEMO_SEED_ENABLED ? 'demo-seed enabled' : 'demo-seed disabled';
@@ -319,10 +372,11 @@ export default function App() {
         <AuthProvider>
           <RouteErrorBoundary title="Application Error">
             {bootWarning && (
-              <div className="bg-amber-500/15 border-b border-amber-500/30 text-amber-300 text-xs px-4 py-1.5 flex items-center justify-center gap-2 z-50 relative">
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                <span>{bootWarning}</span>
-              </div>
+              <BootWarningBanner
+                warning={bootWarning}
+                bannerRef={bootBannerRef}
+                onDismiss={() => setBootWarning(null)}
+              />
             )}
             <OfflineIndicator />
             <InstallPrompt />

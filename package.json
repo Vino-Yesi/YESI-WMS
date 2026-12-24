@@ -13,6 +13,7 @@
     "docs:pdf": "node scripts/generate_pdfs.mjs",
     "lint": "eslint .",
     "preview": "vite preview",
+    "typecheck": "tsc -b --pretty false",
     "tauri": "cd WMS-APP && tauri",
     "tauri:build": "cd WMS-APP && tauri build",
     "tauri:dev": "cd WMS-APP && tauri dev",

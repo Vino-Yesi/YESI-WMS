@@ -21,8 +21,7 @@
  *     (`inventoryMovements`) with the exact dimension it touched.
  */
 
-import { db, availableQty, type StockBalance, type StockStatus } from './db';
-import { DEFAULT_TENANT_CODE } from './db';
+import { db, availableQty, DEFAULT_TENANT_CODE, DEFAULT_WAREHOUSE_CODE, type StockBalance, type StockStatus } from './db';
 
 export interface StockScope {
   tenantCode: string;
@@ -76,7 +75,7 @@ export async function getStockScope(explicitWarehouse?: string): Promise<StockSc
   }
   return {
     tenantCode: DEFAULT_TENANT_CODE,
-    warehouseCode: warehouseCode || 'DXB-FC1',
+    warehouseCode: warehouseCode || DEFAULT_WAREHOUSE_CODE,
   };
 }
 

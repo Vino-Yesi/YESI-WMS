@@ -4,19 +4,13 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:?Set VITE_SUPABASE_URL in .env}
-        VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:?Set VITE_SUPABASE_ANON_KEY in .env}
+        # Empty values boot the SPA in Offline-Edge mode, matching local `npm run dev`.
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
+        VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:-}
         VITE_WMS_TENANT_CODE: ${VITE_WMS_TENANT_CODE:-YESI-FZCO}
         VITE_WMS_DEFAULT_WAREHOUSE: ${VITE_WMS_DEFAULT_WAREHOUSE:-DXB-FC1}
     ports:
       - "8080:8080"
-    restart: unless-stopped
-
-  redis-edge-cache:
-    image: redis:7.4-alpine
-    command: ["redis-server", "--appendonly", "yes"]
-    ports:
-      - "6379:6379"
     restart: unless-stopped
 
   prometheus:

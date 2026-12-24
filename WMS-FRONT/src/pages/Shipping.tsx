@@ -3,6 +3,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { db, logAction } from '@/lib/db';
 import { dispatchShipmentTransactional } from '@/lib/lifecycle';
 import { useAuth } from '@/lib/auth';
+import { getActiveWarehouseCode } from '@/lib/supabaseSync';
+import { getStockScope } from '@/lib/stockBalances';
 import {
   Truck, DollarSign, Package, Printer, Barcode, MapPin, CheckCircle,
   AlertTriangle, Scale, Ruler, Box, X, Tag, Eye,
@@ -71,16 +73,25 @@ export default function Shipping() {
   const [copiedTracking, setCopiedTracking] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
-    const [ords, inv, rates, boxes] = await Promise.all([
-      db.orders.toArray(),
-      db.inventory.toArray(),
-      db.carrierRates.toArray(),
-      db.boxSizes.toArray(),
-    ]);
-    setOrders(ords);
-    setInventory(inv);
-    setCarrierRates(rates);
-    setBoxSizes(boxes);
+    try {
+      const scope = await getStockScope(await getActiveWarehouseCode());
+      const pair = [scope.tenantCode, scope.warehouseCode] as [string, string];
+      const [ords, inv, rates, boxes] = await Promise.all([
+        db.orders.where('[tenantCode+warehouseCode]').equals(pair).toArray(),
+        db.inventory.where('[tenantCode+warehouseCode]').equals(pair).toArray(),
+        db.carrierRates.toArray(),
+        db.boxSizes.toArray(),
+      ]);
+      setOrders(ords);
+      setInventory(inv);
+      setCarrierRates(rates);
+      setBoxSizes(boxes);
+    } catch (err) {
+      setMessage({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Could not load shipping data for this warehouse.',
+      });
+    }
   }, []);
 
   useEffect(() => {

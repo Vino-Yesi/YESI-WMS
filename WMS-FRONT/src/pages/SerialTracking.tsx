@@ -2,6 +2,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { db, logAction } from '@/lib/db';
 import { useAuth } from '@/lib/auth';
+import { getActiveWarehouseCode } from '@/lib/supabaseSync';
+import { getStockScope } from '@/lib/stockBalances';
+import { matchesActiveScope } from '@/lib/scope';
 import BarcodeReader from '@/components/BarcodeReader';
 import {
   Fingerprint, Search, MapPin, Smartphone, X,
@@ -26,8 +29,17 @@ export default function SerialTracking() {
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const loadSerials = useCallback(async () => {
-    const all = await db.serialNumbers.toArray();
-    setSerials(all.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()));
+    try {
+      const scope = await getStockScope(await getActiveWarehouseCode());
+      const all = (await db.serialNumbers.toArray()).filter((row) => matchesActiveScope(row, scope));
+      setSerials(all.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()));
+    } catch (err) {
+      setSerials([]);
+      setMessage({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Could not load serial numbers for this warehouse.',
+      });
+    }
   }, []);
 
   useEffect(() => { loadSerials(); }, [loadSerials]);

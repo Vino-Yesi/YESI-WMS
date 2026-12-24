@@ -312,7 +312,7 @@ for the duration of a single API call</b>.</p>
 <h3>10.1 HTTP response headers (ops/nginx.conf)</h3>
 <table>
   <tr><th style="width:52mm;">Header</th><th>Value / rationale</th></tr>
-  <tr><td><code>Content-Security-Policy</code></td><td><code>default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'</code> — blocks third-party script injection and exfiltration channels.</td></tr>
+  <tr><td><code>Content-Security-Policy</code></td><td><code>default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.telegram.org https://gatewayapi.telegram.org https://api-seller.ozon.ru https://orders-api.wildberries.ru https://marketplace-api.wildberries.ru https://api.partner.market.yandex.ru https://oauth.yandex.ru https://docs.google.com https://sheets.googleapis.com https://nominatim.openstreetmap.org https://translate.googleapis.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'</code> — blocks third-party script injection and exfiltration channels.</td></tr>
   <tr><td><code>X-Frame-Options</code></td><td><code>SAMEORIGIN</code> — clickjacking defense.</td></tr>
   <tr><td><code>X-Content-Type-Options</code></td><td><code>nosniff</code>.</td></tr>
   <tr><td><code>Referrer-Policy</code></td><td><code>strict-origin-when-cross-origin</code>.</td></tr>

@@ -19,6 +19,8 @@ import {
 } from '@/lib/scanValidation';
 import { db, logAction } from '@/lib/wms-db';
 import { useAuth } from '@/lib/wms-auth';
+import { getStockScope } from '@/lib/stockBalances';
+import { getActiveWarehouseCode } from '@/lib/supabaseSync';
 import waveData from '@/data/ozon-wave.json';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -569,7 +571,8 @@ export default function DailyManual() {
   /** Run AnomalySentinel + light Oracle on current wave inventory seed */
   const runNeuralScan = async () => {
     try {
-      const invRows = await db.inventory.toArray();
+      const scope = await getStockScope(await getActiveWarehouseCode());
+      const invRows = await db.inventory.where('[tenantCode+warehouseCode]').equals([scope.tenantCode, scope.warehouseCode]).toArray();
       const mapped = invRows.map((i) => ({ sku: i.sku || i.product, stock: i.stock ?? 0 }));
       // Seed wave products if inventory empty for them
       for (const r of rows) {
@@ -578,7 +581,7 @@ export default function DailyManual() {
           mapped.push({ sku: key, stock: r.qty });
         }
       }
-      const orders = (await db.orders.limit(200).toArray()).map((o) => ({ status: o.status }));
+      const orders = (await db.orders.where('[tenantCode+warehouseCode]').equals([scope.tenantCode, scope.warehouseCode]).limit(200).toArray()).map((o) => ({ status: o.status }));
       const alerts = sentinel.scan(mapped, orders);
       setAnomalyAlerts(alerts.slice(0, 12));
       // Oracle sample on top product
