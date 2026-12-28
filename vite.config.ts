@@ -16,7 +16,7 @@ const isTauriBuild = !!process.env.TAURI_ENV_PLATFORM || !!process.env.TAURI_ENV
  */
 export default defineConfig(({ command }) => ({
   root: path.resolve(__dirname, 'WMS-FRONT'),
-  base: command === 'serve' ? '/' : './',
+  base: command === 'build' && isTauriBuild ? './' : '/',
   plugins: [
     // inspectAttr(),
     react(),

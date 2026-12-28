@@ -1,6 +1,8 @@
 # YESI-WMS v3.0 Enterprise — Hybrid Cloud + Offline-First Fulfillment Platform
 
-**YESI-WMS** (`yesi-wms-enterprise`) is a warehouse management system built across **12 standardized WMS domains**, powered by **Supabase PostgreSQL 17** (53 RLS-protected tables, 2 reporting views, 29 stored functions, 122 indexes) and an **offline-first Dexie/IndexedDB edge tier** with a **leased transactional outbox**. Scans are answered from local dimensional stock, then replayed to the cloud with idempotency keys, so RF scanners, tablets and desktop stations keep working through Wi-Fi dropouts.
+**YESI-WMS** (`yesi-wms-enterprise`) is a warehouse management system built across **12 standardized WMS domains**, powered by **Supabase PostgreSQL 17** (53 RLS-enabled tables, 2 reporting views, 29 stored functions, 122 indexes) and an **offline-first Dexie/IndexedDB edge tier** with a **leased transactional outbox**. Scans are answered from local dimensional stock, then replayed to the cloud with idempotency keys, so RF scanners, tablets and desktop stations keep working through Wi-Fi dropouts.
+
+**Production security status:** RLS being enabled does not prove that policies scope access safely. A supplied read-only audit of `wmstel` (`soxaauqlzdjvalyllaxy`) reported broad unconditional `anon`/`authenticated` table policies and direct grants; the browser also still calls Supabase tables, RPCs, and Realtime directly. The selected Edge-only access model is not implemented yet. Do not revoke direct access or deploy new production policy changes until the client paths are migrated and tested; see the [deployment and readiness guide](docs/VERCEL-DEPLOYMENT.md).
 
 Two invariants drive the design:
 
@@ -130,6 +132,8 @@ Edge secrets, and first-run bootstrap, see the
 ## Deployment & observability
 
 Full architecture, SOPs and runbooks: [`docs/ARCHITECTURE-AND-OPERATIONS.md`](docs/ARCHITECTURE-AND-OPERATIONS.md). Module-by-module workflow catalog: [`docs/WORKFLOW-AND-DEVELOPER-CATALOG.md`](docs/WORKFLOW-AND-DEVELOPER-CATALOG.md). Step-by-step build / develop / deploy procedures — including the secure drop-file (drag-and-drop) release flow: [`docs/BUILD-DEVELOP-DEPLOY-SOP.md`](docs/BUILD-DEVELOP-DEPLOY-SOP.md).
+
+For static frontend hosting on Vercel, see the [Vercel Frontend Deployment](docs/VERCEL-DEPLOYMENT.md) guide. Vercel serves only the Vite frontend; Supabase Postgres and the Edge Function remain separately provisioned.
 
 ```bash
 docker compose up -d --build

@@ -16,9 +16,8 @@ WMS-BACK/supabase/.temp/
 
 # Environment secrets (keep .env.example committed)
 .env
-.env.local
-.env.*.local
-.env.supabase-secrets
+.env.*
+!.env.example
 
 # OS & editor files
 .DS_Store

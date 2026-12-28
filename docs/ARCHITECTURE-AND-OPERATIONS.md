@@ -7,6 +7,8 @@
 > dashboard before connecting or applying migrations (see
 > [`docs/SUPABASE-ACCESS-AND-CREDENTIALS.md`](SUPABASE-ACCESS-AND-CREDENTIALS.md)).
 > **53** `public.wms_*` tables · **2** views · **29** `wms_*` functions · **122** indexes · **103** RLS policies · **0** tables with RLS disabled.
+>
+> **Current readiness warning (supplied read-only snapshot, 2026-12-27):** the approved target is `wmstel` / `soxaauqlzdjvalyllaxy`, not the historical schema snapshot above. Its ledger is reported through migration `009`; local `010`/`011` remain pending. A live audit reported many unconditional client policies and broad direct grants even though RLS is enabled. The frontend still accesses PostgREST tables/RPCs and Realtime directly, so the selected Edge-only model is not implemented. Do not treat the table/policy counts below as proof of tenant isolation or permission to revoke grants; follow [`docs/VERCEL-DEPLOYMENT.md`](VERCEL-DEPLOYMENT.md) for current blockers and staged rollout.
 
 ---
 
@@ -16,7 +18,7 @@
 |---|---|---|
 | **Core database** | Supabase PostgreSQL 17 | 12-domain relational schema, `FOR UPDATE` stock locks, append-only ledger, FEFO allocation, command idempotency |
 | **Security & auth** | `pgcrypto` bcrypt + RLS + hashed session tokens | No plaintext credentials anywhere; row-level security on all 53 `wms_*` tables; 5 roles (`admin`, `supervisor`, `operator`, `auditor`, `viewer`) |
-| **API & edge compute** | Edge Function `wms-api` v3.0.0 | Health, Prometheus metrics, server-authoritative command execution, leased outbox flush, HMAC webhook ingestion, bootstrap/rotation |
+| **API & edge compute** | `wms-api` | Local source reports v3.1.0; supplied live snapshot reports deployed version 4 and `verify_jwt=false`, but also 3 recent `BOOT_ERROR` failures (`invalid eszip v2`). Bundle retrieval failed, so deployed/source parity and service recovery are unverified. |
 | **Realtime bus** | Supabase Realtime | Multi-terminal floor updates for balances, orders, pick tasks, putaway, QC holds, shipments |
 | **Object storage** | Supabase Storage | `wms-labels` (carrier PDFs/PNGs), `wms-pod-media` (proof of dispatch), `wms-documents` (ASN/GRN/XLSX) |
 | **Warehouse edge** | Dexie v10 (IndexedDB) + leased outbox | Offline-first scanning; deterministic idempotency keys make replay safe |
@@ -32,7 +34,10 @@
 
 ## 2. Schema: the 12 domains
 
-Migrations are versioned in `WMS-BACK/supabase/migrations/` as `001`…`008` and recorded in `supabase_migrations.schema_migrations` (latest: `20261114180000`).
+Migrations are versioned in `WMS-BACK/supabase/migrations/` as `001`…`011`.
+The historical schema snapshot above ended at `008`; the supplied current
+target snapshot reports migrations applied through `009`, with `010` and `011`
+pending. Check the linked database ledger before any change.
 
 1. **Core** — `wms_tenants`, `wms_companies`, `wms_warehouses`, `wms_roles`, `wms_users`, `wms_user_sessions`, `wms_configurations`. Multi-tenant, multi-warehouse (`DXB-FC1` Dubai Silicon Oasis, `SHJ-HUB2` Sharjah Hub); per-user `allowed_warehouses[]`.
 2. **Master** — `wms_uoms`, `wms_categories`, `wms_products`, `wms_skus`, `wms_barcodes`, `wms_suppliers`, `wms_customers`, `wms_carriers`, `wms_packaging_levels`. ABC/velocity class, `fefo_priority` (on `wms_skus`), dimensions, reorder points.
@@ -90,7 +95,14 @@ Legacy throughput columns plus the v3 reliability columns added by migration `00
 
 ---
 
-## 4. Edge Function gateway (`wms-api` v3.0.0)
+## 4. Edge Function gateway (`wms-api`)
+
+The route descriptions below document the repository design, not proof of
+current production behavior. The supplied live snapshot reports deployed
+version 4 with recent runtime `BOOT_ERROR` failures (`invalid eszip v2`), while
+the checked-in source reports v3.1.0; its deployed bundle could not be
+retrieved. Validate source parity and a clean scratch boot before any
+Production recovery.
 
 | Verb | `action` | Notes |
 |---|---|---|
@@ -169,12 +181,19 @@ Leaving the Supabase variables empty is a supported mode: the app boots into **O
 
 ### Applying migrations
 
-```bash
-supabase db push            # or, per file:
-cd WMS-BACK && supabase db execute --file supabase/migrations/<version>_<name>.sql
-```
-
-Migration `005` in this repository is a **sanitized rewrite** (reference data only, no demo users) and intentionally diverges from the `005` already applied to the live project; legacy remediation for that project lives in `008` §C. Do not re-apply `008` to a database that already has it — it drops and rebuilds the balance uniqueness constraints.
+The approved target is populated and is reported applied through `009`.
+Do not run a generic `supabase db push`, execute migration files manually, or
+replay `005`/`008` against it. Review only confirmed pending migrations
+(`010`/`011` in the supplied snapshot) with the database owner, verify a
+backup, and apply only owner-approved changes through the migration ledger.
+The `005` file in this repository is a sanitized rewrite with fixed pilot
+inventory/orders; the historical applied `005` differs. Migration `008`
+normalizes balance quantities and replaces balance uniqueness constraints.
+The current unconditional client policies/direct grants and direct frontend
+table/RPC/Realtime calls also block the selected Edge-only design: refactor and
+test those client paths before a separately reviewed forward hardening
+migration. See [Vercel and Cloudflare Pages Deployment](VERCEL-DEPLOYMENT.md)
+for current evidence and the gated procedure.
 
 ### Production stack
 
@@ -189,7 +208,7 @@ docker compose up -d --build
 
 ### First-run operations
 
-1. Deploy, then open the app. With no active users the login screen offers **Bootstrap first admin** — create it with a strong password (validated client- and server-side).
+1. First-run bootstrap is only for a genuinely empty, owner-approved database after its schema, access policies, and required tenant/warehouse rows are provisioned. The supplied current target snapshot contains existing users and data; do not reset it or run first-admin bootstrap without a fresh read-only bootstrap-status check and owner approval.
 2. Any operator migrated from a legacy build is flagged `must_change_password` and is routed into rotation at sign-in. `bootstrap_status` reports how many credentials are still pending rotation.
 3. Set `WMS_ALLOWED_ORIGINS` to the exact origins that will call the gateway, `WMS_METRICS_TOKEN` for Prometheus, and `WMS_WEBHOOK_SECRET` for marketplace ingestion.
 

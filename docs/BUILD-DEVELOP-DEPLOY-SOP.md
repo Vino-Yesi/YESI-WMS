@@ -238,9 +238,11 @@ at your edge or extend `ops/nginx.conf` with `listen 443 ssl`).
 ### 3.3 Path C — git-connected static host
 
 Netlify: import the repo; `netlify.toml` already sets `npm run build` + `dist`.
-Set the four `VITE_*` variables in the host dashboard (publishable values only).
-Vercel/Cloudflare git integrations: same build command, publish `dist`, add a
-`/* → /index.html (200)` rewrite.
+Set the five documented `VITE_*` values in the host's appropriate environment
+scope; the Supabase URL and publishable key are public build-time values, not
+server secrets. Vercel uses the repository `vercel.json` build/output, SPA
+rewrite, and headers. Other static hosts need their own SPA fallback and
+security-header configuration.
 
 ### 3.4 Path D — desktop & floor devices
 
@@ -256,96 +258,86 @@ Android/Zebra: install banner). Workbox precaches the shell for offline startup.
 For credential sources, browser-safe keys, CLI access, target-project checks,
 and Edge secret handling, follow
 [Supabase Access & Credential Setup](SUPABASE-ACCESS-AND-CREDENTIALS.md) first.
+The production runbook is
+[Vercel and Cloudflare Pages Deployment](VERCEL-DEPLOYMENT.md). Do not use a
+generic `supabase db push` as first-run setup: the known production database is
+populated, applied through migration `009`, has broad client policies/grants,
+and still has local migrations `010` and `011` pending (per the latest supplied
+read-only snapshot). Do not replay `001`–`009`, `005` pilot data, or
+`pilot_real_world_day.sql`. Review only confirmed pending migrations with the
+database owner and backup before any approved change.
 
-```bash
-# 1. migrations, in order — 008 must NEVER be re-applied to a database that
-#    already records 20261114180000 in supabase_migrations.schema_migrations
-npx supabase link --project-ref <ref> && npx supabase db push
+The chosen future access model is Edge-only, but the current frontend still
+queries WMS tables and RPCs directly and subscribes to Supabase Realtime. A
+table-grant/policy revoke before refactoring those paths will break sync,
+authentication, phone/user administration, monitoring, and realtime. Design
+and test the missing Edge API surface first; the current local gateway source
+does not establish parity with the deployed version. Do not copy any old
+deployment note as proof of the current production configuration.
 
-# 2. gateway secrets (all three; each fails closed when unset)
-npx supabase secrets set WMS_ALLOWED_ORIGINS="https://your-origin"
-npx supabase secrets set WMS_METRICS_TOKEN="$(node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))")"
-npx supabase secrets set WMS_WEBHOOK_SECRET="$(node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))")"
+#### 3.5.1 Supplied live state and hosting snapshot (2026-12-27)
 
-# 3. deploy the gateway (it authenticates its own sessions; no Supabase JWT layer)
-npx supabase functions deploy wms-api --no-verify-jwt
+The latest read-only state supplied for this runbook reports Supabase project
+`wmstel` / `soxaauqlzdjvalyllaxy` as active and healthy (PostgreSQL 17,
+`ap-southeast-1`), with migration history through `009`, eight sales orders,
+18 inventory balances, and four users. Treat it as populated; no delete,
+reset, pilot reseed, or first-admin bootstrap is authorized. Reconcile the
+actual migration ledger and user/bootstrap state before an operation.
 
-# 4. verify posture + RLS posture
-curl -s "https://<ref>.supabase.co/functions/v1/wms-api?action=health&warehouse=DXB-FC1" -H "apikey: <anon>"
-```
+The deployed `wms-api` is reported ACTIVE, version 4, with `verify_jwt=false`.
+The deployed bundle could not be retrieved; the checked-in source reports
+version 3.1.0 and must not be assumed identical. An unauthenticated health URL
+probe returned 503. Last-24-hour function logs report 3 GET 503 failures with
+`BOOT_ERROR`; the safe message is `worker boot error: failed to bootstrap
+runtime: invalid eszip v2` (one is at `2026-12-27T20:04:38Z`). Treat the gateway
+as blocked pending isolated recovery validation; do not retry a Production
+deploy. Security advisors reported zero critical checks but warnings; a
+separate supplied audit found broad unconditional client policies/grants. Do
+not interpret the former as approval of the latter. Recover using exact source
+and toolchain in local/scratch, verify clean boot and safe flows there, then
+schedule a separately approved Production recovery only after parity review.
 
-Both counts in the catalog's RLS verification query must be `0`. Then complete the
-first-run bootstrap from the app (or `wms_bootstrap_first_admin`), and rotate any
-account still flagged `must_change_password`.
+Cloudflare reports one Pages project, `yesi-wms-private-staging`, on a
+`pages.dev` hostname, sourced from this repository's `main` branch at root,
+build `npm run build`, output `dist`; latest reported success was 2026-12-24
+at commit `88243d4`. It has no Preview/Production environment variables, no
+custom domain, no visible DNS zone, and no Worker scripts in the connected
+account view. Verify the project's access restrictions and deploy context; its
+name alone does not make it private or a safe staging boundary. No Vercel
+project/deployment was reported. The repository's `vercel.json` is
+configuration only and does not mean Vercel is connected. Keep Preview on a
+separate scratch Supabase backend and Production on the approved production
+backend; never share backend credentials/origins across the two.
 
-#### 3.5.1 This deployment's live wiring (verified 2026-12-14)
+The deployed Pages build has a confirmed trailing-slash asset-path defect:
+`./assets/index-DqVpIQAo.js` works at the site root but
+`/inventory/assets/index-DqVpIQAo.js` receives the SPA's `200 text/html`
+fallback instead of JavaScript. The current branch's web base `/` emits
+root-relative assets while keeping Tauri builds relative; validate a Preview
+build from this branch before treating the live bug as fixed. No such Preview
+build has been reported.
 
-| Piece | Value |
-| --- | --- |
-| Supabase project | `wmstel` / ref `soxaauqlzdjvalyllaxy` (ap-southeast-1, Postgres 17.12) |
-| Migrations applied | `001` … `009` (009 = `20261209194704_yesi_wms_009_telegram_gateway_phone_auth`) |
-| Pilot phone | `+971524468664` on operator `VinoVj`, tenant `YESI-FZCO` |
-| Vercel project | `yesi-wms` (`prj_aG26T7ojXw3n4Bvmm7p04VoDxVbe`, team `vino-vj-s-projects`) |
-| Production URL | https://yesi-wms.vercel.app (+ `yesi-wms-git-main-vino-vj-s-projects.vercel.app`) |
-| `VITE_*` on Vercel | `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_WMS_TENANT_CODE=YESI-FZCO`, `VITE_WMS_DEFAULT_WAREHOUSE=DXB-FC1`, `VITE_WMS_ENABLE_DEMO_SEED=false` (all targets: production, preview, development) |
-| Vercel build command | `npm run build` (runs the secret gate + typecheck before every deploy) |
+#### 3.5.2 Fixture-free bootstrap for a future empty production database
 
-All four gateway secrets are set on the project — `TELEGRAM_GATEWAY_TOKEN`,
-`WMS_ALLOWED_ORIGINS`, plus `WMS_METRICS_TOKEN` and `WMS_WEBHOOK_SECRET`
-(generated 2026-12-14; their only retrievable copy is the gitignored
-`.env.supabase-secrets`) — and **`wms-api` is deployed** on
-`soxaauqlzdjvalyllaxy` with `verify_jwt = false`, so `?action=health` and
-`?action=telegram_gateway` respond instead of returning 404 and the login
-page's Gateway channel is live. Re-verify after every change with the four
-calls in `docs/TELEGRAM-GATEWAY-AUTH.md` §4; the health response must report
-`version 3.1.0` with `metrics_auth: enabled` and `webhook_auth: enabled`.
+This procedure is **not for the current populated project**. A new production
+environment must have an owner-reviewed schema/policy rollout that omits
+migration `005` and the pilot real-world seed script. Migration `005` inserts
+fixed opening stock and ledger rows, purchase orders, dock appointments,
+Pending Ozon orders, and other pilot fixtures. Do not run it and then try to
+delete the fixtures; do not edit an applied migration to remove them.
 
-Every later deploy runs through `.github/workflows/deploy-edge-functions.yml`
-(needs the repository secret `SUPABASE_ACCESS_TOKEN`) or, from a machine that
-can reach `api.supabase.com`, `npx supabase functions deploy wms-api
---no-verify-jwt --use-api` with the working directory `WMS-BACK/`.
-
-Telegram bot OTP, Telegram Gateway, bootstrap and rotation sign-in are unaffected
-by those three steps: they talk to Postgres RPCs directly and are already live.
-Sign-in is Telegram-only as of v3.3 — the password form and e-mail delivery were
-removed from the login screen — and migration `011` (rotation repair) is applied
-with the rest of `WMS-BACK/supabase/migrations/`.
-
-#### 3.5.2 Pilot real-world test data & accounts (seeded 2026-12-14)
-
-The pilot database is seeded to a realistic mid-day state so every screen has
-live rows, using the repo's data script **`WMS-BACK/supabase/seed/`**
-(`pilot_real_world_day.sql`, idempotent, never a migration — see its README).
-It drives the system's own lifecycle RPCs (system context, `p_session_token =>
-NULL`) and leaves:
-
-| Area | State |
-| --- | --- |
-| Orders (DXB-FC1) | 2 `Shipped`, 1 `Packed`, 1 `ReadyToShip`, 3 `Allocated` (open pick tasks), 1 `Pending` |
-| Inbound | GRN `PO-2026-1101` 10× A17Black256 lot `LOT-2026-12` put away; GRN `PO-2026-1102` 5× MEQW4 with putaway left open to complete |
-| Ledger / audit / outbox | allocation ×7, pick ×4, putaway ×1, outbound ×2; `ORDER_ALLOCATED` ×7, `PICK_CONFIRMED` ×4, `ORDER_SHIPPED` ×2, `INVENTORY_PUTAWAY` ×1 |
-| KPI view | 220 on-hand / 5 reserved / 215 available, 6 open orders, 3 open pick tasks, 14 outbox pending |
-
-Seeding exposed and fixed a real defect: **`wms_dispatch_order` failed with
-`42703 column "created_at" does not exist`** (008 ordered `wms_reservations`
-by `created_at`; the column is `reserved_at`). Migration
-`20261214183000_010_fix_dispatch_reservation_ordering.sql` carries the fix and
-it is applied live — without it no order can ever be dispatched.
-
-Test accounts (created via `wms_upsert_user_secure`, bcrypt, `must_change_password
-= true` so each is rotated at first login; passwords live **only** in the
-gitignored root `.env`):
-
-| Username | Role |
-| --- | --- |
-| `VinoVj` | admin — its previous `password_hash` was an 11-char non-bcrypt value that could never verify; repaired with `WMS_ADMIN_BOOTSTRAP_PASSWORD` |
-| `floor.supervisor` | supervisor (`WMS_TEST_SUPERVISOR_PASSWORD`) |
-| `floor.operator` | operator (`WMS_TEST_OPERATOR_PASSWORD`) |
-| `floor.auditor` | auditor (`WMS_TEST_AUDITOR_PASSWORD`) |
-
-Login smoke-tested end-to-end against `wms_authenticate_user_v2`
-(`authenticated: true` for `VinoVj` and `floor.operator`). The pilot phone
-`+971524468664` stays on `VinoVj` for the Telegram/phone channel.
+Before provisioning an empty production database, the owner must review the
+schema sequence, a hardened RLS/privilege migration, required tenant/warehouse
+master rows, and a separate real operational data import/seed. The current
+`004` creates broad unscoped policies, so the checked-in sequence is not ready
+to apply unchanged. After the hardened sequence is tested on scratch and the
+minimal approved tenant/warehouse rows exist, confirm bootstrap status via the
+reviewed Edge API. Create the first admin only if the database reports that
+bootstrap is required and there are no existing users, using the audited
+`wms_bootstrap_first_admin` flow via the approved gateway. Then verify user
+scope, credentials and role before allowing operational writes. The existing
+frontend currently calls some of these database RPCs directly; do not revoke
+those paths until they are routed through Edge and tested.
 
 ### 3.6 Post-deploy verification runbook
 
@@ -353,13 +345,22 @@ Login smoke-tested end-to-end against `wms_authenticate_user_v2`
 curl -sI  https://<host>/                     # headers from dist/_headers present
 curl -s   https://<host>/pick-pack            # 200 + index.html (SPA fallback)
 curl -s   https://<host>/sw.js -I             # Cache-Control: no-store
-curl -s   "https://<ref>.supabase.co/functions/v1/wms-api?action=health" -H "apikey: <anon>"   # security posture block
+curl -s   "https://<ref>.supabase.co/functions/v1/wms-api?action=health&warehouse=<warehouse-code>" -H "apikey: <publishable-key>" -H "x-tenant-code: <tenant-code>" -H "x-warehouse-code: <warehouse-code>"   # security posture block
 curl -s   "https://<ref>.supabase.co/functions/v1/wms-api?action=bootstrap_status&tenant=YESI-FZCO" -H "apikey: <anon>"
 ```
 
-In the app: sign in (or bootstrap), confirm the top bar shows the intended
-warehouse, `/cloud` reports gateway posture and outbox counts, and `/` KPI tiles
-show real numbers (they never fabricate fallbacks).
+The bootstrap-status query is read-only. A 503 from a bare health URL is not
+enough to diagnose a function; use expected public headers and check Edge logs.
+For the currently reported `BOOT_ERROR: invalid eszip v2` failures, do not
+repeat Production deploys as a probe—validate the exact source/toolchain in
+scratch first. Never paste key values into transcripts or support reports.
+
+In a Preview/staging app: confirm the top bar shows the intended non-production
+warehouse and use read-only workflows only. For the existing populated
+production target, verify current user/bootstrap state first; do not invoke
+first-admin bootstrap or operational writes as a deployment smoke test. `/cloud`
+and KPI views are not reliable until the gateway boot and direct-access
+hardening blockers are resolved.
 
 ---
 
